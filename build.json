@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "repository": "banse/swarmvent",
+  "branch": "main",
+  "sourceRepository": "banse/swarmlab",
+  "sourcePath": "imd/swarmvent/site/web",
+  "sourceCommit": "459a10b3cf34865fe5dff817983616836bf4b542",
+  "sourceDirty": false,
+  "inputHash": "f8862c30794710312f8d2bfe664a73a9f43f7a13ceae8ed0497030e10fcfb8a3",
+  "files": 34,
+  "version": "2026-12-01+459a10b3",
+  "generatedAt": "2026-11-30T23:19:48+00:00",
+  "contract": {
+    "chainId": 1,
+    "address": "0xa6c835F3791BeA91820267155E1291b752128376",
+    "deploymentBlock": 26531275
+  }
+}

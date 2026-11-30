@@ -1,0 +1,1334 @@
+// Public Ethereum reads and deliberately separate, user-initiated wallet writes.
+import {
+  Interface,
+  ZeroAddress,
+  ZeroHash,
+  encodeBytes32String,
+  formatEther,
+  getAddress,
+  getBytes,
+  keccak256,
+  parseEther,
+  toQuantity,
+  toUtf8String
+} from './vendor/ethers.mjs';
+import {quoteAmount} from './calendar.mjs';
+
+const TOKEN = new Interface([
+  'function decimals() view returns (uint8)',
+  'function allowance(address,address) view returns (uint256)',
+  'function balanceOf(address) view returns (uint256)',
+  'function approve(address,uint256) returns (bool)'
+]);
+const MULTI = new Interface([
+  'function aggregate3((address target,bool allowFailure,bytes callData)[] calls) payable returns ((bool success,bytes returnData)[])'
+]);
+const MAINNET_IMD = '0xd34a99bc0f67ae1bbd63c660e6d0b0dd03e263b7';
+const MAINNET_INTAKE = '0xa43e6f75ee006411f79ac1c84120606c2330de82';
+const MAINNET_MULTICALL = '0xca11bde05977b3631167028862be2a173976ca11';
+const START = Date.UTC(2026, 11, 1);
+const DAY = 86_400_000;
+const RETRY_DELAY = 2 * DAY;
+// On an Ethereum fork at block 26,530,611, 7,000-byte prompts used up to 963,096 gas.
+// A 196,192-gas partial quote could become a 906,709-gas fill before mining.
+const ELF_ORDER_GAS = 1_150_000n;
+const TARGET = parseEther('0.5');
+const isHash = (value) => typeof value === 'string' && /^0x[0-9a-f]{64}$/i.test(value);
+const ACTIONS = new Set(['approve', 'contribute', 'mint', 'reclaim', 'approveRetry', 'retry']);
+const activeWalletActions = new Set();
+const decimal = (wei) => formatEther(wei).replace(/\.0$/, '');
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const asDate = (seconds) => Number(seconds) * 1000;
+
+function checkedAddress(value, label) {
+  try {
+    const address = getAddress(value);
+    if (address !== ZeroAddress) return address;
+  } catch {}
+  throw Error('Invalid ' + label + ' address.');
+}
+
+function checkConfig(config) {
+  if (!config || ![1, 31337].includes(config.chainId))
+    throw Error('Use Ethereum mainnet or a local rehearsal chain.');
+  if (!Number.isSafeInteger(config.deploymentBlock) || config.deploymentBlock < 0)
+    throw Error('Set the contract deployment block.');
+  if (!Array.isArray(config.rpcUrls) || !config.rpcUrls.length) throw Error('Set a public read RPC.');
+  for (const value of config.rpcUrls) {
+    const url = new URL(value);
+    const local = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
+    if (url.username || url.password || (url.protocol !== 'https:' && !(local && url.protocol === 'http:')))
+      throw Error('Use HTTPS or a loopback RPC.');
+    if (config.chainId === 31337 && !local) throw Error('Local rehearsal RPCs must use loopback.');
+  }
+  if (config.runtimeCodeHash && !isHash(config.runtimeCodeHash))
+    throw Error('Invalid calendar runtime hash.');
+  if (
+    config.chainId === 1 &&
+    checkedAddress(config.multicallAddress, 'Multicall3').toLowerCase() !== MAINNET_MULTICALL
+  ) {
+    throw Error('Unexpected Ethereum mainnet Multicall3 address.');
+  }
+  return {
+    ...config,
+    contractAddress: checkedAddress(config.contractAddress, 'calendar'),
+    multicallAddress: checkedAddress(config.multicallAddress, 'Multicall3')
+  };
+}
+
+function createRpc(config, fetchImpl) {
+  let id = 0,
+    preferred = 0;
+  const verified = new Set();
+  async function post(url, method, params) {
+    const requestId = ++id;
+    const response = await fetchImpl(url, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(12000),
+      body: JSON.stringify({jsonrpc: '2.0', id: requestId, method, params})
+    });
+    if (!response.ok) throw Error('Ethereum RPC returned HTTP ' + response.status + '.');
+    const body = await response.json();
+    if (body.id !== requestId || body.jsonrpc !== '2.0') throw Error('Invalid Ethereum RPC response.');
+    if (body.error) {
+      const e = Error(body.error.message || 'Ethereum RPC call failed.');
+      e.code = body.error.code;
+      e.data = body.error.data;
+      throw e;
+    }
+    if (!Object.hasOwn(body, 'result')) throw Error('Incomplete Ethereum RPC response.');
+    return body.result;
+  }
+  return async function rpc(method, params = []) {
+    const initial = preferred;
+    let failure;
+    for (let offset = 0; offset < config.rpcUrls.length; offset++) {
+      const index = (initial + offset) % config.rpcUrls.length,
+        url = config.rpcUrls[index];
+      try {
+        if (!verified.has(url)) {
+          if (Number(BigInt(await post(url, 'eth_chainId', []))) !== config.chainId)
+            throw Error('Read RPC is on the wrong chain.');
+          verified.add(url);
+        }
+        const result = await post(url, method, params);
+        if (method === 'eth_chainId' && Number(BigInt(result)) !== config.chainId) {
+          verified.delete(url);
+          throw Error('Read RPC changed to a different chain.');
+        }
+        preferred = index;
+        return result;
+      } catch (e) {
+        failure = e;
+        if (/revert/i.test(e.message)) throw e;
+      }
+    }
+    throw failure;
+  };
+}
+
+function call(target, iface, name, args = [], optional = false) {
+  return {target, iface, name, optional, data: iface.encodeFunctionData(name, args)};
+}
+
+function oneOrTuple(values) {
+  return values.length === 1 ? values[0] : values;
+}
+
+function multiRead(rpc, config) {
+  return async function read(calls, block) {
+    async function batchRead(batch) {
+      const data = MULTI.encodeFunctionData('aggregate3', [batch.map((c) => [c.target, c.optional, c.data])]);
+      const result = await rpc('eth_call', [{to: config.multicallAddress, data}, toQuantity(block)]);
+      const [output] = MULTI.decodeFunctionResult('aggregate3', result);
+      if (output.length !== batch.length) throw Error('Incomplete Multicall3 result.');
+      return output.map(([ok, bytes], i) => {
+        const c = batch[i];
+        if (!ok && c.optional) return null;
+        if (!ok) throw Error('Ethereum read failed for ' + c.name + '.');
+        return oneOrTuple(c.iface.decodeFunctionResult(c.name, bytes));
+      });
+    }
+    const result = [];
+    // An account may own thousands of transferred editions. Keep public RPC concurrency bounded.
+    for (let start = 0; start < calls.length; start += 128) {
+      const group = [];
+      for (let i = start; i < Math.min(start + 128, calls.length); i += 32)
+        group.push(batchRead(calls.slice(i, i + 32)));
+      result.push(...(await Promise.all(group)).flat());
+    }
+    return result;
+  };
+}
+
+function checkedBlock(raw) {
+  if (!raw || !isHash(raw.hash) || raw.number == null || raw.timestamp == null)
+    throw Error('Read RPC could not identify the requested block.');
+  return {
+    number: Number(BigInt(raw.number)),
+    time: Number(BigInt(raw.timestamp)),
+    hash: raw.hash.toLowerCase()
+  };
+}
+
+async function identity(config, iface, rpc, read, block) {
+  const c = config.contractAddress,
+    tag = toQuantity(block);
+  if (block < config.deploymentBlock) throw Error('Read RPC is behind the configured deployment block.');
+  const [code, multiCode] = await Promise.all(
+    [c, config.multicallAddress].map((a) => rpc('eth_getCode', [a, tag]))
+  );
+  if (!code || code === '0x' || !multiCode || multiCode === '0x')
+    throw Error('Calendar or Multicall3 bytecode is missing on the configured chain.');
+  if (config.runtimeCodeHash && keccak256(code) !== config.runtimeCodeHash.toLowerCase())
+    throw Error('Calendar bytecode differs from the configured deployment.');
+  const names = [
+    'name',
+    'symbol',
+    'DOORS',
+    'START',
+    'DOOR_LENGTH',
+    'THRESHOLD',
+    'MIN_PAYMENT',
+    'RETRY_AFTER',
+    'imd',
+    'intake',
+    'action'
+  ];
+  const values = await read(
+    [...names.map((name) => call(c, iface, name)), call(c, iface, 'supportsInterface', ['0x80ac58cd'])],
+    block
+  );
+  const [name, symbol, days, start, length, target, min, retry, imd, intake, action, erc721] = values;
+  if (
+    name !== 'Swarmvent Calendar' ||
+    symbol !== 'SWARMVENT' ||
+    days !== 24n ||
+    asDate(start) !== START ||
+    asDate(length) !== DAY ||
+    target !== TARGET ||
+    min !== parseEther('0.1') ||
+    asDate(retry) !== RETRY_DELAY ||
+    action !== encodeBytes32String('job.open@job-1') ||
+    !erc721
+  ) {
+    throw Error('The configured contract does not match the Swarmvent season and ERC-721 interface.');
+  }
+  const expectedToken = config.chainId === 1 ? MAINNET_IMD : config.imdAddress;
+  const expectedIntake = config.chainId === 1 ? MAINNET_INTAKE : config.intakeAddress;
+  if (
+    [expectedToken, config.imdAddress].some((a) => a && getAddress(a) !== imd) ||
+    [expectedIntake, config.intakeAddress].some((a) => a && getAddress(a) !== intake)
+  ) {
+    throw Error('Calendar IMD or Intake differs from the configured deployment.');
+  }
+  const [decimals] = await read([call(imd, TOKEN, 'decimals')], block);
+  if (decimals !== 18n) throw Error('The IMD token must have 18 decimals.');
+  return {imd, intake};
+}
+
+// Range-limited RPCs can still serve the calendar. Shrink only on an explicit log range/size error.
+async function readLogs(rpc, address, topics, start, end) {
+  const all = [];
+  let span = end - start + 1;
+  for (let from = start; from <= end;) {
+    const to = Math.min(from + span - 1, end);
+    try {
+      const logs = await rpc('eth_getLogs', [
+        {address, topics, fromBlock: toQuantity(from), toBlock: toQuantity(to)}
+      ]);
+      if (!Array.isArray(logs)) throw Error('Incomplete event history from read RPC.');
+      for (const l of logs) {
+        if (!l.removed && getAddress(l.address) === address) all.push(l);
+      }
+      from = to + 1;
+    } catch (e) {
+      if (
+        span <= 1 ||
+        !/block range|range (?:is|too|limit)|too many|too large|exceed|more than|limit.*(?:block|result)|response size/i.test(
+          e.message
+        )
+      )
+        throw e;
+      span = Math.max(1, Math.floor((to - from + 1) / 2));
+    }
+  }
+  return all;
+}
+
+async function firstBlockAt(rpc, deployment, head, seconds) {
+  if (seconds > head.time) return head.number + 1;
+  let low = deployment,
+    high = head.number;
+  while (low < high) {
+    const mid = low + Math.floor((high - low) / 2);
+    const block = checkedBlock(await rpc('eth_getBlockByNumber', [toQuantity(mid), false]));
+    if (block.time < seconds) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
+
+async function seasonLogs(rpc, config, topics, head, prior) {
+  let from = prior ? prior.head.number + 1 : config.deploymentBlock,
+    to = head.number;
+  // All contributions and free mints are confined to the season, including for a visitor years later.
+  if (to - from > 8000) {
+    if (!prior) from = await firstBlockAt(rpc, from, head, START / 1000);
+    if (asDate(head.time) > START + 24 * DAY)
+      to = Math.min(
+        to,
+        (await firstBlockAt(rpc, config.deploymentBlock, head, (START + 24 * DAY) / 1000)) - 1
+      );
+  }
+  return readLogs(rpc, config.contractAddress, topics, from, to);
+}
+
+async function elfHistory(rpc, config, iface, rows, head, prior) {
+  let entries = prior?.elves || [];
+  const expected = rows.reduce((sum, d) => sum + Number(d.wordCount), 0);
+  if (entries.length === expected) return entries;
+  const logs = await seasonLogs(rpc, config, iface.encodeFilterTopics('Elfed', []), head, prior);
+  entries = [
+    ...entries,
+    ...logs.map((log) => {
+      const {day, slot, wallet, tokenId, word, paid} = iface.parseLog(log).args;
+      return {day: Number(day), slot: Number(slot), payer: wallet, tokenId: String(tokenId), word, paid};
+    })
+  ];
+  const slots = new Set(entries.map((r) => r.day + '-' + r.slot));
+  if (
+    entries.length !== expected ||
+    slots.size !== expected ||
+    entries.some((r) => rows[r.day - 1]?.words[r.slot - 1] !== r.word)
+  ) {
+    throw Error(
+      'The RPC returned incomplete contribution history. Check the deployment block or retry another RPC.'
+    );
+  }
+  return entries;
+}
+
+function failureText(value) {
+  const bytes = getBytes(value);
+  const end = bytes.findLastIndex((byte) => byte !== 0) + 1;
+  if (end === 0) return '';
+  try {
+    const reason = toUtf8String(bytes.subarray(0, end));
+    // Joiners belong to visible emoji and scripts. Control and bidi override bytes stay hexadecimal.
+    return /^[\p{L}\p{M}\p{N}\p{P}\p{S}\p{Zs}\u200C\u200D]+$/u.test(reason) &&
+      /[\p{L}\p{N}\p{P}\p{S}\p{Zs}]/u.test(reason)
+      ? reason
+      : value;
+  } catch {
+    return value;
+  }
+}
+
+async function orderHistory(rpc, config, iface, rows, policy, head, prior) {
+  const previous =
+    prior?.operations || rows.map(() => ({orders: new Map(), mask: 0, refusedMask: null, media: null}));
+  if (!rows.some((row) => row.orders > 0n)) return previous;
+  const topics = ['DoorOrdered', 'DoorFailed', 'WordSkipped', 'DoorMediaSet'].map(
+    (name) => iface.getEvent(name).topicHash
+  );
+  const from = prior ? prior.head.number + 1 : config.deploymentBlock;
+  // Retries, exclusions and media corrections can happen after the entire Advent season.
+  const logs = await readLogs(rpc, config.contractAddress, [topics], from, head.number);
+  const days = logs.length ? previous.map((d) => ({...d, orders: new Map(d.orders)})) : previous;
+  logs.sort(
+    (a, b) =>
+      Number(BigInt(a.blockNumber) - BigInt(b.blockNumber)) || Number(BigInt(a.logIndex) - BigInt(b.logIndex))
+  );
+  for (const log of logs) {
+    const {name, args} = iface.parseLog(log);
+    const entry = days[Number(args.day) - 1];
+    if (!entry) throw Error('Invalid calendar event day.');
+    if (name === 'DoorOrdered') {
+      if (!isHash(log.transactionHash)) throw Error('Missing ordering transaction hash.');
+      entry.orders.set(args.requestId, {hash: log.transactionHash, mask: entry.mask});
+    } else if (name === 'DoorFailed' && args.status === 1n) {
+      entry.refusedMask = entry.orders.get(args.requestId)?.mask;
+      if (entry.refusedMask == null) throw Error('The refused order is missing from the RPC event history.');
+    } else if (name === 'WordSkipped') {
+      const slot = Number(args.slot);
+      if (slot < 1 || slot > 5) throw Error('Invalid skipped word slot.');
+      entry.mask |= 1 << (slot - 1);
+    } else if (name === 'DoorMediaSet') {
+      entry.media = {image: args.image, animation: args.animation};
+    }
+  }
+  for (const [i, d] of days.entries()) {
+    if (
+      BigInt(d.orders.size) !== rows[i].orders ||
+      (rows[i].orders > 0n && !d.orders.has(rows[i].requestId)) ||
+      d.mask !== policy[i].mask
+    )
+      throw Error(
+        'The RPC returned incomplete order or word history. Check the deployment block or refresh.'
+      );
+  }
+  return days;
+}
+
+function localStorageFor(input) {
+  try {
+    return input === undefined ? globalThis.localStorage : input;
+  } catch {
+    return null;
+  }
+}
+
+export async function createChainCalendar({
+  config: input,
+  abi,
+  ethereum,
+  artworkFor,
+  onChange,
+  fetchImpl = globalThis.fetch,
+  storage: storageInput,
+  now = Date.now
+}) {
+  const config = checkConfig(input);
+  const iface = new Interface(abi);
+  const rpc = createRpc(config, fetchImpl);
+  const read = multiRead(rpc, config);
+  const c = config.contractAddress;
+  const cc = (name, args = [], optional = false) => call(c, iface, name, args, optional);
+  const chain = config.chainId;
+  const initial = checkedBlock(await rpc('eth_getBlockByNumber', ['latest', false]));
+  const [{imd}, creation] = await Promise.all([
+    identity(config, iface, rpc, read, initial.number),
+    config.deploymentBlock === initial.number
+      ? initial
+      : rpc('eth_getBlockByNumber', [toQuantity(config.deploymentBlock), false]).then(checkedBlock)
+  ]);
+  if (creation.number !== config.deploymentBlock)
+    throw Error('Read RPC returned a different deployment block.');
+  const tc = (name, args = []) => call(imd, TOKEN, name, args);
+  const storage = localStorageFor(storageInput);
+  const pendingKey = 'swarmvent:transaction:' + chain + ':' + c;
+  const receiptKey = 'swarmvent:receipt:' + chain + ':' + c;
+  let provider = null,
+    wallet = null,
+    walletChainId = null,
+    generation = 0,
+    current = null,
+    flight = null;
+  let ready = false,
+    alive = true,
+    busy = false,
+    pending = null,
+    lastTransaction = null,
+    lastError = '';
+  let unseen = null;
+  let rememberedSignature = '',
+    clockAnchor = now(),
+    clockBlock = initial;
+  const notify = (reason, extra = {}) => {
+    if (ready && alive) onChange?.({reason, ...extra});
+  };
+
+  function stored(key) {
+    try {
+      return JSON.parse(storage?.getItem(key) || 'null');
+    } catch {
+      return null;
+    }
+  }
+
+  function transactionFields(item) {
+    if (
+      !item ||
+      !isHash(item.hash) ||
+      item.hash.toLowerCase() === ZeroHash ||
+      !Number.isInteger(item.day) ||
+      item.day < 1 ||
+      item.day > 24 ||
+      !ACTIONS.has(item.action)
+    )
+      return null;
+    try {
+      const account = checkedAddress(item.account, 'wallet');
+      return {action: item.action, day: item.day, hash: item.hash.toLowerCase(), account};
+    } catch {
+      return null;
+    }
+  }
+
+  function readPending() {
+    const item = stored(pendingKey),
+      fields = transactionFields(item);
+    if (!fields || item.stage !== 'confirming') return null;
+    const nonce = typeof item.nonce === 'string' && /^0x[\da-f]+$/i.test(item.nonce) ? item.nonce : undefined;
+    return {...fields, stage: 'confirming', nonce};
+  }
+
+  function finalRecord(item) {
+    const fields = transactionFields(item);
+    if (!fields || !['confirmed', 'reverted', 'replaced'].includes(item.status)) return null;
+    if (item.block !== undefined && (!Number.isSafeInteger(item.block) || item.block < 0)) return null;
+    return {...fields, status: item.status, ...(item.block === undefined ? {} : {block: item.block})};
+  }
+
+  function setPending(value) {
+    const old = pending;
+    pending = value;
+    if (old?.hash !== value?.hash) unseen = null;
+    try {
+      if (value?.hash) storage?.setItem(pendingKey, JSON.stringify(value));
+      else if (!value && old?.hash && readPending()?.hash === old.hash) storage?.removeItem(pendingKey);
+    } catch {}
+    notify('pending');
+  }
+  pending = readPending();
+  lastTransaction = finalRecord(stored(receiptKey));
+
+  function clearWallet() {
+    wallet = null;
+    walletChainId = null;
+    generation++;
+  }
+  function handleAccounts(accounts) {
+    if (!provider) return;
+    let next = null;
+    if (accounts?.length) {
+      try {
+        next = checkedAddress(accounts[0], 'wallet');
+      } catch {}
+    }
+    if (next === wallet) return;
+    wallet = next;
+    generation++;
+    notify('wallet');
+    refresh().catch((e) => notify('error', {error: e.message}));
+  }
+  function handleChain(value) {
+    let next = null;
+    try {
+      next = Number(BigInt(value));
+    } catch {}
+    if (next === walletChainId) return;
+    walletChainId = next;
+    generation++;
+    notify('wallet');
+    refresh().catch((e) => notify('error', {error: e.message}));
+  }
+  function detach() {
+    if (!provider) return;
+    provider.removeListener?.('accountsChanged', handleAccounts);
+    provider.removeListener?.('chainChanged', handleChain);
+    provider.removeListener?.('disconnect', handleDisconnect);
+    provider = null;
+  }
+  function handleDisconnect() {
+    detach();
+    clearWallet();
+    notify('wallet');
+  }
+
+  async function getAccountNFTs(account, balance, head, prior, elves, fromBalances) {
+    if (!balance) return [];
+    const prev = prior?.account === account ? prior : null;
+    let candidates;
+    if (!prev && fromBalances <= 96n) {
+      candidates = Array.from({length: Number(fromBalances)}, (_, i) => String(i + 1));
+    } else {
+      const ids = new Set(prev?.nfts.map((i) => i.tokenId) || []);
+      const topics = iface.encodeFilterTopics('Transfer', [null, account]);
+      const logs = await readLogs(
+        rpc,
+        c,
+        topics,
+        prev ? prev.head.number + 1 : config.deploymentBlock,
+        head.number
+      );
+      for (const log of logs) ids.add(String(iface.parseLog(log).args.tokenId));
+      candidates = [...ids];
+    }
+    const owners = await read(
+      candidates.map((id) => cc('ownerOf', [id])),
+      head.number
+    );
+    const ids = candidates.filter((_, i) => owners[i] === account);
+    if (BigInt(ids.length) !== balance)
+      throw Error('The RPC returned incomplete NFT transfer history. Retry or change RPC.');
+    const traits = await read(
+      ids.map((id) => cc('tokenDoor', [id])),
+      head.number
+    );
+    const mintedById = new Map(elves.map((e) => [e.tokenId, e]));
+    return ids
+      .map((tokenId, i) => {
+        const [day, slot] = traits[i],
+          elf = mintedById.get(tokenId);
+        return {
+          day: Number(day),
+          kind: slot ? 'elfed' : 'minted',
+          owned: true,
+          tokenId,
+          word: elf?.word || '',
+          amountExact: decimal(elf?.paid || 0n),
+          amount: Number(decimal(elf?.paid || 0n)),
+          payer: elf?.payer || null
+        };
+      })
+      .sort((a, b) => a.day - b.day || (BigInt(a.tokenId) < BigInt(b.tokenId) ? -1 : 1));
+  }
+
+  async function snapshot(account, head, prior) {
+    const calls = Array.from({length: 24}, (_, i) => cc('doorInfo', [i + 1]));
+    calls.push(cc('retryPrice', [], true));
+    if (account) {
+      calls.push(
+        tc('allowance', [account, c]),
+        tc('balanceOf', [account]),
+        cc('balanceOf', [account]),
+        cc('totalSupply')
+      );
+      for (let d = 1; d <= 24; d++)
+        calls.push(
+          cc('paidBy', [d, account]),
+          cc('hasTaken', [d, account]),
+          cc('hasReclaimed', [d, account])
+        );
+    }
+    const policyStart = calls.length;
+    for (let d = 1; d <= 24; d++)
+      calls.push(cc('canRetry', [d]), cc('reopened', [d]), cc('skippedWords', [d]));
+    const values = await read(calls, head.number);
+    const rows = values.slice(0, 24);
+    const policy = rows.map((row, i) => {
+      const retryable = values[policyStart + i * 3];
+      const timeout = row.requestedAt ? asDate(row.requestedAt) + RETRY_DELAY : null;
+      let retryAt = row.status === 1n ? timeout : null;
+      if (retryable) {
+        const sameRequest = prior?.rows[i].requestId === row.requestId && prior.policy[i].retryable;
+        retryAt = sameRequest ? prior.policy[i].retryAt : Math.min(asDate(head.time), timeout ?? Infinity);
+      }
+      return {
+        retryable,
+        retryAt,
+        reopened: values[policyStart + i * 3 + 1],
+        mask: Number(values[policyStart + i * 3 + 2])
+      };
+    });
+    const [elves, operations] = await Promise.all([
+      elfHistory(rpc, config, iface, rows, head, prior),
+      orderHistory(rpc, config, iface, rows, policy, head, prior)
+    ]);
+    const byDay = rows.map((_, i) => ({
+      paid: account ? values[29 + i * 3] : 0n,
+      minted: account ? values[30 + i * 3] : false,
+      reclaimed: account ? values[31 + i * 3] : false
+    }));
+    const oldWallet = prior?.account === account ? prior : null;
+    async function originalMints() {
+      const mints = oldWallet?.mints || [];
+      const expected = byDay.filter((d) => d.minted).length;
+      if (mints.length === expected) return mints;
+      const logs = await seasonLogs(
+        rpc,
+        config,
+        iface.encodeFilterTopics('Taken', [null, account]),
+        head,
+        oldWallet
+      );
+      const result = [
+        ...mints,
+        ...logs.map((l) => {
+          const {day, tokenId} = iface.parseLog(l).args;
+          return {day: Number(day), tokenId: String(tokenId)};
+        })
+      ];
+      if (result.length !== expected) throw Error('The RPC returned incomplete mint history.');
+      return result;
+    }
+    async function confirmedRefunds() {
+      const known = new Set(prior?.refunds);
+      const unpaid = elves.filter(
+        (e) => !known.has(e.tokenId) && statusOf(rows[e.day - 1], e.day, asDate(head.time)) === 'refundable'
+      );
+      const flags = await read(
+        unpaid.map((e) => cc('hasReclaimed', [e.day, e.payer])),
+        head.number
+      );
+      unpaid.forEach((e, i) => {
+        if (flags[i]) known.add(e.tokenId);
+      });
+      return known;
+    }
+    const [nfts, mints, refunds] = await Promise.all([
+      account ? getAccountNFTs(account, values[27], head, prior, elves, values[28]) : [],
+      originalMints(),
+      confirmedRefunds()
+    ]);
+    return {
+      head,
+      account,
+      rows,
+      elves,
+      nfts,
+      mints,
+      refunds,
+      byDay,
+      policy,
+      operations,
+      price: values[24],
+      allowance: values[25] || 0n,
+      balance: values[26] || 0n
+    };
+  }
+
+  function receiptOutcome(item, receipt) {
+    if (!receipt || receipt.blockNumber == null) return null;
+    const block = Number(BigInt(receipt.blockNumber));
+    if (
+      !Number.isSafeInteger(block) ||
+      block < 0 ||
+      receipt.transactionHash?.toLowerCase() !== item.hash.toLowerCase() ||
+      !['0x0', '0x1'].includes(receipt.status)
+    )
+      throw Error('Invalid transaction receipt.');
+    return {status: receipt.status === '0x1' ? 'confirmed' : 'reverted', block};
+  }
+
+  async function sourceWalletRecord(item) {
+    const p = provider;
+    if (!p || wallet !== item.account || walletChainId !== chain) return null;
+    try {
+      await assertWallet(p, item.account);
+      const [transaction, receipt] = await Promise.allSettled(
+        ['eth_getTransactionByHash', 'eth_getTransactionReceipt'].map((method) =>
+          p.request({method, params: [item.hash]})
+        )
+      );
+      if (p !== provider || wallet !== item.account || walletChainId !== chain) return null;
+      return {
+        transaction: transaction.status === 'fulfilled' ? transaction.value : undefined,
+        receipt: receipt.status === 'fulfilled' ? receipt.value : undefined
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  function markUnseen(item, value) {
+    if (pending?.hash !== item.hash) return;
+    const next = value ? {hash: item.hash, epoch: generation} : null;
+    if (unseen?.hash === next?.hash && unseen?.epoch === next?.epoch) return;
+    unseen = next;
+    notify('pending');
+  }
+  function canDismiss() {
+    return (
+      !busy &&
+      !!unseen &&
+      pending?.hash === unseen.hash &&
+      generation === unseen.epoch &&
+      wallet === pending.account &&
+      walletChainId === chain
+    );
+  }
+
+  async function minedNonce(item) {
+    // A consumed nonce alone cannot distinguish a replacement from a delayed original receipt.
+    const head = checkedBlock(await rpc('eth_getBlockByNumber', ['latest', false]));
+    let low = config.deploymentBlock,
+      high = head.number;
+    while (low < high) {
+      const mid = low + Math.floor((high - low) / 2);
+      const count = await rpc('eth_getTransactionCount', [item.account, toQuantity(mid)]);
+      if (BigInt(count) > BigInt(item.nonce)) high = mid;
+      else low = mid + 1;
+    }
+    const tag = toQuantity(low);
+    const block = await rpc('eth_getBlockByNumber', [tag, true]);
+    const tx = block?.transactions?.find(
+      (t) =>
+        isHash(t?.hash) &&
+        t.from?.toLowerCase() === item.account.toLowerCase() &&
+        BigInt(t.nonce) === BigInt(item.nonce)
+    );
+    if (!tx) return null;
+    const check = await rpc('eth_getBlockByNumber', [tag, false]);
+    return check?.hash === block.hash ? {hash: tx.hash.toLowerCase(), block: low} : null;
+  }
+
+  async function transactionOutcome(item) {
+    const mined = receiptOutcome(item, await rpc('eth_getTransactionReceipt', [item.hash]));
+    if (mined) return mined;
+    const publicTx = await rpc('eth_getTransactionByHash', [item.hash]);
+    const source = publicTx === null ? await sourceWalletRecord(item) : null;
+    // A wallet-only receipt must be anchored to an independently read block containing this hash.
+    if (source?.receipt) {
+      const receipt = source.receipt,
+        outcome = receiptOutcome(item, receipt);
+      if (outcome && isHash(receipt.blockHash)) {
+        const block = await rpc('eth_getBlockByNumber', [toQuantity(outcome.block), false]);
+        if (
+          block?.hash?.toLowerCase() === receipt.blockHash.toLowerCase() &&
+          block.transactions?.some((h) => h.toLowerCase() === item.hash.toLowerCase())
+        )
+          return outcome;
+      }
+    }
+    const tx = publicTx || source?.transaction;
+    if (
+      tx &&
+      (tx.hash?.toLowerCase() !== item.hash.toLowerCase() ||
+        getAddress(tx.from) !== item.account ||
+        !/^0x[\da-f]+$/i.test(tx.nonce))
+    )
+      throw Error('Invalid pending wallet transaction.');
+    if (tx && item.nonce !== tx.nonce) {
+      item.nonce = tx.nonce;
+      if (pending?.hash === item.hash) setPending(item);
+    }
+    if (
+      item.nonce != null &&
+      !source?.receipt &&
+      BigInt(await rpc('eth_getTransactionCount', [item.account, 'latest'])) > BigInt(item.nonce)
+    ) {
+      // Receipts and latest can propagate at different speeds. Check the original hash again.
+      const again = receiptOutcome(item, await rpc('eth_getTransactionReceipt', [item.hash]));
+      if (again) return again;
+      // Some public endpoints prune historic nonce snapshots. A tracking reset still requires both
+      // the submitting wallet and public RPC to report the original transaction absent.
+      const canonical = await minedNonce(item).catch(() => null);
+      if (canonical?.hash === item.hash.toLowerCase()) {
+        markUnseen(item, false);
+        return null;
+      }
+      if (canonical) return {status: 'replaced', block: canonical.block};
+    }
+    markUnseen(item, publicTx === null && source?.transaction === null && source?.receipt === null);
+    return null;
+  }
+
+  function finish(item, outcome) {
+    const receipt = finalRecord({...item, ...outcome});
+    if (!receipt) throw Error('Invalid transaction receipt.');
+    lastTransaction = receipt;
+    try {
+      storage?.setItem(receiptKey, JSON.stringify(receipt));
+    } catch {}
+    if (pending?.hash === item.hash) setPending(null);
+  }
+
+  async function load(epoch, account, minBlock) {
+    if (!busy) {
+      if (!pending) {
+        const shared = readPending();
+        if (shared) {
+          pending = shared;
+          notify('pending');
+        }
+      }
+      if (pending?.hash) {
+        const item = pending;
+        try {
+          const outcome = await transactionOutcome(item);
+          if (outcome) {
+            finish(item, outcome);
+            minBlock = Math.max(minBlock || 0, outcome.block || 0);
+          }
+        } catch (error) {
+          markUnseen(item, false);
+          // Wallet receipt endpoints can lag while the public calendar continues serving reads.
+          if (item.confirmationError !== error.message) {
+            item.confirmationError = error.message;
+            notify('pending');
+          }
+        }
+      }
+    }
+    let head = checkedBlock(await rpc('eth_getBlockByNumber', ['latest', false]));
+    if (minBlock != null && head.number < minBlock)
+      head = checkedBlock(await rpc('eth_getBlockByNumber', [toQuantity(minBlock), false]));
+    if (current && head.number < current.head.number)
+      throw Error('Read RPC is behind the last verified calendar block.');
+    let prior = current;
+    if (prior && prior.head.hash !== head.hash) {
+      const old = await rpc('eth_getBlockByNumber', [toQuantity(prior.head.number), false]);
+      if (old?.hash?.toLowerCase() !== prior.head.hash) {
+        prior = null;
+      }
+    }
+    if (prior?.head.hash === head.hash && prior.account === account && !lastError) return;
+    const next = await snapshot(account, head, prior);
+    const check = await rpc('eth_getBlockByNumber', [toQuantity(head.number), false]);
+    if (check?.hash?.toLowerCase() !== head.hash)
+      throw Error('The read block changed. Refresh the calendar.');
+    if (epoch !== generation || !alive) return;
+    const oldError = lastError;
+    lastError = '';
+    current = next;
+    if (clockBlock.hash !== head.hash || !ready) {
+      clockBlock = head;
+      clockAnchor = now();
+    }
+    const states = next.rows.map((d, i) => statusOf(d, i + 1, asDate(head.time)));
+    const signature = JSON.stringify(
+      [
+        states,
+        next.policy,
+        next.operations.map((entry, i) => [
+          entry.media,
+          entry.refusedMask,
+          entry.orders.get(next.rows[i].requestId)?.hash
+        ]),
+        next.rows,
+        next.byDay,
+        next.nfts,
+        [...next.refunds],
+        account,
+        next.allowance,
+        next.balance,
+        next.price
+      ],
+      (_, v) => (typeof v === 'bigint' ? v.toString() : v)
+    );
+    if (signature !== rememberedSignature || oldError) {
+      rememberedSignature = signature;
+      notify('data');
+    }
+  }
+  function refresh({force = false, minBlock} = {}) {
+    if (!alive) return Promise.reject(Error('The calendar session has ended.'));
+    if (flight?.epoch === generation) {
+      if (force || (minBlock != null && (flight.minBlock == null || flight.minBlock < minBlock))) {
+        return flight.promise.catch(() => {}).then(() => refresh({minBlock}));
+      }
+      return flight.promise;
+    }
+    const epoch = generation;
+    const entry = {epoch, minBlock, promise: null};
+    entry.promise = load(epoch, wallet, minBlock)
+      .catch((e) => {
+        if (epoch === generation) {
+          lastError = e.message;
+          notify('error', {error: lastError});
+        }
+        throw e;
+      })
+      .finally(() => {
+        if (flight === entry) flight = null;
+      });
+    flight = entry;
+    return entry.promise;
+  }
+
+  function nowMs() {
+    return asDate(clockBlock.time) + Math.max(0, now() - clockAnchor);
+  }
+  function today() {
+    return Math.min(24, Math.max(1, Math.floor((nowMs() - START) / DAY) + 1));
+  }
+  function statusOf(row, day, at) {
+    if (row.status === 3n) return 'delivered';
+    if (row.status === 2n) return 'failed';
+    if (row.status === 1n) return 'funded';
+    const opens = START + (day - 1) * DAY;
+    if (at < opens) return 'upcoming';
+    if (at >= opens + DAY) return row.raised ? 'refundable' : 'closed';
+    return 'collecting';
+  }
+
+  function door(day) {
+    if (!Number.isInteger(day) || day < 1 || day > 24) throw RangeError('Choose a door from 1 to 24.');
+    const row = current.rows[day - 1],
+      own =
+        current.account === wallet && wallet
+          ? current.byDay[day - 1]
+          : {paid: 0n, minted: false, reclaimed: false};
+    const at = nowMs(),
+      opensAt = START + (day - 1) * DAY,
+      closesAt = opensAt + DAY,
+      status = statusOf(row, day, at);
+    const elves = current.elves.filter((e) => e.day === day);
+    const personal = elves.find((e) => e.payer === wallet);
+    const taken = current.account === wallet ? current.mints.find((m) => m.day === day) : null;
+    const refunded = elves.reduce((sum, e) => (current.refunds.has(e.tokenId) ? sum + e.paid : sum), 0n);
+    const owns = (id) => !!id && current.account === wallet && current.nfts.some((n) => n.tokenId === id);
+    const {requestId, resultHash} = row;
+    const policy = current.policy[day - 1],
+      history = current.operations[day - 1];
+    const orderingTx = history.orders.get(requestId)?.hash || null;
+    const getOrderingTx = async () => orderingTx;
+    const words = Array.from(row.words).slice(0, Number(row.wordCount));
+    const skippedSlots = words.map((_, i) => i + 1).filter((slot) => policy.mask & (1 << (slot - 1)));
+    const validPrice = current.price != null && current.price > 0n;
+    const record = {
+      day,
+      status,
+      opensAt,
+      closesAt,
+      deliveredAt: row.deliveredAt ? asDate(row.deliveredAt) : null,
+      isVideo: day === 6 || day === 24,
+      raised: Number(decimal(row.raised)),
+      raisedExact: decimal(row.raised),
+      remaining: Number(decimal(TARGET - row.raised)),
+      remainingExact: decimal(TARGET - row.raised),
+      amountPaid: Number(decimal(own.paid)),
+      amountPaidExact: decimal(own.paid),
+      contributed: own.paid > 0n,
+      myWord: personal?.word || '',
+      words,
+      retryWords: words.filter((_, i) => !skippedSlots.includes(i + 1)),
+      skippedSlots,
+      skippedWordMask: policy.mask,
+      reopened: policy.reopened,
+      unchangedRefusal: row.failureStatus === 1n && history.refusedMask === policy.mask,
+      minted: own.minted,
+      reclaimed: own.reclaimed,
+      canRefund: !!wallet && own.paid > 0n && !own.reclaimed && status === 'refundable',
+      allRefunded: refunded > 0n && refunded === row.raised,
+      refundedExact: decimal(refunded),
+      ownsContribution: owns(personal?.tokenId),
+      ownsMint: owns(taken?.tokenId),
+      canMint: !!wallet && status === 'delivered' && at < closesAt && !own.minted,
+      canRetry: policy.retryable,
+      retryAt: policy.retryAt,
+      retryPriceExact: current.price ? decimal(current.price) : null,
+      orderPriceExact: current.price == null ? null : decimal(current.price),
+      fillPriceBlocked: !validPrice || current.price > TARGET,
+      canPayRetry:
+        !!wallet && current.account === wallet && current.price > 0n && current.allowance === current.price,
+      orders: Number(row.orders),
+      failureStatus: Number(row.failureStatus),
+      failureReason: failureText(row.failureReason),
+      failureReasonHex: row.failureReason,
+      ownerMedia: history.media,
+      requestId,
+      resultHash,
+      resultUri: row.uri,
+      resultURI: row.uri,
+      chainId: chain,
+      orderingTx,
+      getOrderingTx,
+      orderTransaction: getOrderingTx,
+      tokenId: elves.find((e) => e.slot === 1)?.tokenId || null,
+      artwork: null
+    };
+    if (status === 'delivered' && artworkFor) record.artwork = artworkFor(record) || null;
+    return record;
+  }
+
+  function holdings() {
+    if (!wallet || current.account !== wallet) return [];
+    const owned = current.nfts.map((n) => ({
+      ...n,
+      reclaimed: n.payer === wallet && current.byDay[n.day - 1].reclaimed
+    }));
+    for (let d = 1; d <= 24; d++) {
+      const personal = current.elves.find((e) => e.day === d && e.payer === wallet);
+      if (!personal || !door(d).canRefund || owned.some((n) => n.tokenId === personal.tokenId)) continue;
+      owned.push({
+        day: d,
+        kind: 'claim',
+        tokenId: personal.tokenId,
+        owned: false,
+        word: personal.word,
+        payer: wallet,
+        amount: Number(decimal(personal.paid)),
+        amountExact: decimal(personal.paid),
+        reclaimed: false
+      });
+    }
+    return owned.sort((a, b) => a.day - b.day);
+  }
+
+  async function connect(chosen) {
+    const next = chosen || ethereum || globalThis.ethereum;
+    if (!next?.request) throw Error('Open a browser wallet to connect.');
+    const accounts = await next.request({method: 'eth_requestAccounts'});
+    const account = checkedAddress(accounts?.[0], 'wallet');
+    const walletNetwork = Number(BigInt(await next.request({method: 'eth_chainId'})));
+    detach();
+    provider = next;
+    wallet = account;
+    walletChainId = walletNetwork;
+    generation++;
+    provider.on?.('accountsChanged', handleAccounts);
+    provider.on?.('chainChanged', handleChain);
+    provider.on?.('disconnect', handleDisconnect);
+    notify('wallet');
+    await refresh();
+    return wallet;
+  }
+  async function switchNetwork() {
+    if (!provider || !wallet) throw Error('Connect a wallet first.');
+    const p = provider;
+    await p.request({method: 'wallet_switchEthereumChain', params: [{chainId: toQuantity(chain)}]});
+    if (p !== provider) throw Error('The wallet changed.');
+    handleChain(await p.request({method: 'eth_chainId'}));
+    if (walletChainId !== chain) throw Error('Switch your wallet to the calendar network.');
+    await refresh();
+    return walletChainId;
+  }
+  async function disconnect() {
+    detach();
+    clearWallet();
+    notify('wallet');
+    await refresh();
+  }
+
+  function exactContribution(day, word, amount) {
+    if (typeof word !== 'string' || !/^[a-z]{1,20}$/.test(word) || word === 'pepe')
+      throw Error('Choose one lowercase word of 1–20 letters other than pepe.');
+    const d = door(day);
+    if (d.status !== 'collecting' || d.contributed)
+      throw Error('This wallet cannot contribute to this door now.');
+    const due = parseEther(quoteAmount(amount, d.remainingExact));
+    if (due !== parseEther(String(amount)))
+      throw Error('The remaining amount changed. Review the exact contribution again.');
+    return due;
+  }
+
+  function details(action, day, word, amount) {
+    const d = door(day);
+    if (action === 'approve' || action === 'contribute') {
+      const due = exactContribution(day, word, amount);
+      if (due === parseEther(d.remainingExact)) {
+        if (!current.price)
+          throw Error('The swarm order is unavailable. Refresh its price before funding this door.');
+        if (current.price > TARGET)
+          throw Error(
+            'The live order price is ' + decimal(current.price) + ' IMD, above the 0.50 IMD budget.'
+          );
+      }
+      if (current.balance < due) throw Error('Your IMD balance is below this contribution.');
+      if (action === 'approve') return tc('approve', [c, due]);
+      if (current.allowance !== due) throw Error('Approve this exact IMD amount before paying.');
+      return cc('elf', [day, word, due]);
+    }
+    if (action === 'approveRetry' || action === 'retry') {
+      if (!d.canRetry) throw Error('This order is not eligible for a retry.');
+      if (!current.price || amount == null || parseEther(String(amount)) !== current.price)
+        throw Error('The live retry price changed. Review the new price.');
+      if (current.balance < current.price) throw Error('Your IMD balance is below the full retry price.');
+      if (action === 'approveRetry') return tc('approve', [c, current.price]);
+      if (current.allowance !== current.price)
+        throw Error('Approve the exact live retry price before ordering.');
+      return cc('retry', [day]);
+    }
+    if (action === 'mint' && d.canMint) return cc('take', [day]);
+    if (action === 'reclaim' && d.canRefund) return cc('reclaim', [day]);
+    throw Error(
+      action === 'mint'
+        ? 'The free mint is unavailable for this wallet.'
+        : 'There is no refund available for this wallet.'
+    );
+  }
+
+  async function assertWallet(p, account) {
+    if (!p || !account || p !== provider || account !== wallet)
+      throw Error('The wallet account changed. Connect the intended wallet.');
+    const [id, accounts] = await Promise.all([
+      p.request({method: 'eth_chainId'}),
+      p.request({method: 'eth_accounts'})
+    ]);
+    if (Number(BigInt(id)) !== chain) throw Error('Switch the wallet to the calendar network.');
+    if (p !== provider || account !== wallet || !accounts[0] || getAddress(accounts[0]) !== account)
+      throw Error('The wallet account changed. Review the transaction again.');
+  }
+
+  async function withWriteLock(run) {
+    const key = 'swarmvent:wallet:' + chain + ':' + c;
+    if (activeWalletActions.has(key)) throw Error('Another wallet transaction is in progress.');
+    activeWalletActions.add(key);
+    try {
+      const locks = globalThis.navigator?.locks;
+      if (!locks?.request) return await run();
+      return await locks.request(key, {mode: 'exclusive', ifAvailable: true}, (lock) => {
+        if (!lock) throw Error('Another wallet transaction is in progress.');
+        return run();
+      });
+    } finally {
+      activeWalletActions.delete(key);
+    }
+  }
+
+  function dismissPending(expectedHash) {
+    return withWriteLock(async () => {
+      const item = pending;
+      if (!item || !isHash(expectedHash) || item.hash.toLowerCase() !== expectedHash.toLowerCase())
+        throw Error('The tracked transaction hash changed.');
+      if (!provider || wallet !== item.account || walletChainId !== chain)
+        throw Error('Connect the submitting wallet account on the calendar network.');
+      if (!canDismiss()) throw Error('The transaction is still being tracked. Check wallet activity first.');
+      busy = true;
+      const p = provider,
+        epoch = generation;
+      notify('pending');
+      try {
+        await assertWallet(p, item.account);
+        const outcome = await transactionOutcome(item);
+        if (outcome) {
+          finish(item, outcome);
+          await refresh({force: true, minBlock: outcome.block});
+          return {...outcome, hash: item.hash};
+        }
+        if (
+          epoch !== generation ||
+          p !== provider ||
+          item !== pending ||
+          unseen?.hash !== item.hash ||
+          unseen?.epoch !== epoch
+        )
+          throw Error('The transaction is visible or the wallet changed. Keep tracking it.');
+        const shared = readPending();
+        if (shared && shared.hash !== item.hash) throw Error('The tracked transaction hash changed.');
+        setPending(null);
+        return {status: 'dismissed', hash: item.hash};
+      } finally {
+        busy = false;
+        notify('pending');
+      }
+    });
+  }
+
+  async function submit(action, day, word, amount) {
+    if (!alive || !wallet || !provider) throw Error('Connect your wallet first.');
+    if (busy || pending || readPending()) throw Error('Another wallet transaction is pending.');
+    busy = true;
+    const account = wallet,
+      p = provider;
+    setPending({action, day, account, stage: 'signature'});
+    let submitted = false;
+    try {
+      await Promise.all([assertWallet(p, account), rpc('eth_chainId')]);
+      await refresh({force: true});
+      if (current.account !== account)
+        throw Error('The wallet account changed. Review the transaction again.');
+      const operation = details(action, day, word, amount);
+      const tx = {to: operation.target, from: account, data: operation.data};
+      const result = await rpc('eth_call', [tx, 'latest']);
+      if (operation.name === 'approve' && !TOKEN.decodeFunctionResult('approve', result)[0])
+        throw Error('The IMD token declined the approval.');
+      if (operation.name === 'elf') {
+        const estimate = BigInt(await rpc('eth_estimateGas', [tx]));
+        if (estimate <= 0n) throw Error('The RPC could not estimate the elf payment gas.');
+        const padded = (estimate * 125n + 99n) / 100n;
+        tx.gas = toQuantity(padded > ELF_ORDER_GAS ? padded : ELF_ORDER_GAS);
+      }
+      await assertWallet(p, account);
+      const hash = await p.request({
+        method: 'eth_sendTransaction',
+        params: [{...tx, chainId: toQuantity(chain)}]
+      });
+      if (!isHash(hash) || hash.toLowerCase() === ZeroHash)
+        throw Error('Wallet returned no usable transaction hash. Inspect wallet activity before retrying.');
+      const item = {action, day, account, hash, stage: 'confirming'};
+      submitted = true;
+      setPending(item);
+      const started = Date.now();
+      while (alive) {
+        const outcome = await transactionOutcome(item);
+        if (outcome) {
+          if (outcome.status !== 'confirmed') {
+            finish(item, outcome);
+            throw Error(
+              outcome.status === 'reverted'
+                ? 'Transaction reverted onchain.'
+                : 'Transaction was replaced in your wallet. Review calendar state.'
+            );
+          }
+          try {
+            await refresh({force: true, minBlock: outcome.block});
+          } catch (e) {
+            lastError = e.message;
+          }
+          finish(item, outcome);
+          return {...outcome, hash};
+        }
+        if (Date.now() - started >= 120000) break;
+        await sleep(chain === 31337 ? 200 : 3000);
+      }
+      throw Error('Transaction submitted. Its receipt will be checked on refresh.');
+    } catch (e) {
+      if (!submitted && (e.code === 4001 || e.code === 'ACTION_REJECTED'))
+        throw Error('Wallet request declined.');
+      if (submitted && pending?.hash)
+        throw Error('Transaction submitted. Check its receipt before sending another request.');
+      throw e;
+    } finally {
+      busy = false;
+      if (!submitted) setPending(null);
+      else notify('pending');
+    }
+  }
+  const write = (action, day, word, amount) => withWriteLock(() => submit(action, day, word, amount));
+  function canPay(day, amount, word) {
+    if (!wallet || current.account !== wallet) return false;
+    try {
+      const due = exactContribution(day, word || 'fir', amount);
+      const doorState = door(day);
+      return (
+        current.allowance === due &&
+        (!doorState.fillPriceBlocked || due < parseEther(doorState.remainingExact))
+      );
+    } catch {
+      return false;
+    }
+  }
+  function destroy() {
+    alive = false;
+    detach();
+    generation++;
+  }
+
+  await refresh();
+  ready = true;
+  return {
+    scenario: 'live',
+    chainId: chain,
+    deployedAt: asDate(creation.time),
+    get snapshotBlock() {
+      const {number, hash} = current.head;
+      return {number, hash};
+    },
+    contractAddress: c,
+    nowMs,
+    today,
+    door,
+    holdings,
+    refresh,
+    connect,
+    disconnect,
+    switchNetwork,
+    destroy,
+    canPay,
+    get wallet() {
+      return wallet;
+    },
+    get walletChainId() {
+      return walletChainId;
+    },
+    get pending() {
+      return pending;
+    },
+    get canDismissPending() {
+      return canDismiss();
+    },
+    dismissPending,
+    get error() {
+      return lastError;
+    },
+    get lastTransaction() {
+      return lastTransaction;
+    },
+    allowance: () => Number(decimal(current.account === wallet ? current.allowance : 0n)),
+    approve: (day, word, amount) => write('approve', day, word, amount),
+    contribute: (day, word, amount) => write('contribute', day, word, amount),
+    mint: (day) => write('mint', day),
+    reclaim: (day) => write('reclaim', day),
+    approveRetry: (day, price) => write('approveRetry', day, null, price),
+    retry: (day, price) => write('retry', day, null, price)
+  };
+}

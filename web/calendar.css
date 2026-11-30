@@ -1,0 +1,92 @@
+:root { --edge: clamp(6px, 1vw, 24px); }
+html { scrollbar-gutter: stable; }
+[hidden] { display: none !important; }
+.site-header { margin-inline: var(--edge); height: clamp(48px, 6vh, 64px); }
+.calendar-station { width: auto; max-width: none; margin: 0 var(--edge); padding: 4px; }
+.calendar-station .nameplate { min-height: 64px; padding: 5px 17px; }
+.nameplate::before, .nameplate::after { box-shadow: none; }
+.calendar-station .introduction h1 { font-size: clamp(30px, 2.8vw, 46px); }
+.calendar-layout { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 3px; margin-top: 3px; }
+.house-column { min-width: 0; }
+.facade-image { width: 100%; height: 100%; }
+
+#doors .advent-door {
+  container-type: inline-size; overflow: hidden; margin: 0; background: transparent;
+  box-shadow: none; perspective: none;
+}
+#doors .advent-door::after { display: none; }
+#doors .advent-door:focus-visible,
+#doors .is-selected:not(.has-art) { outline: 2px solid #ffe196; outline-offset: -3px; }
+@media (hover: hover) {
+  #doors .advent-door:hover { outline: 1px solid #ffe196; outline-offset: -2px; }
+}
+#doors .door-recess { display: none; }
+#doors .is-ajar .door-recess {
+  display: block; position: absolute; inset: 0; overflow: hidden; filter: none;
+  background: #10170f url("./assets/advent-frame.webp") center / 100% 100% no-repeat;
+}
+/* The dog stands in front of the lower left corner of this opening. */
+#door-1 .door-recess { clip-path: polygon(0 0, 100% 0, 100% 100%, 30% 100%, 30% 92.352941%, 0 92.352941%); }
+.door-art, .door-words {
+  position: absolute; left: 10.588235%; top: 2.941176%; width: 78.823529%; height: 78.823529%;
+}
+.door-art { display: block; object-fit: contain; }
+.door-words {
+  display: grid; place-content: center; padding: 4%; color: #9ead8d; font: 400 8cqw/1.35 var(--mono);
+  text-align: center; overflow-wrap: anywhere; filter: blur(1.5px);
+}
+.door-date {
+  position: absolute; left: 31.764706%; top: 81.764706%; width: 36.470588%; height: 17.647059%;
+  display: grid; place-items: center; color: #fff3d6; font: 400 18.235294cqw/1 Gloock, Georgia, serif;
+  -webkit-text-stroke: .022em currentColor;
+}
+#doors .is-ajar .door-leaf {
+  background: url("./assets/advent-house.webp") var(--leaf-position) / var(--leaf-size) no-repeat;
+  transform: scaleX(var(--closed-share)); transform-origin: left center; border: 0; filter: none;
+}
+#doors :is([data-status="funded"], [data-status="failed"], [data-status="delivered"]) .door-leaf { display: none; }
+#doors .frame-caption { color: #f1dbab; filter: none; font: 600 10.5cqw/1.2 var(--mono); }
+.refund-ribbon {
+  position: absolute; bottom: 7%; left: 4%; right: 4%; padding: 3% 1%;
+  color: #fff0ce; background: #603627; border-block: 1px solid #d2ac75;
+  font: 600 8cqw/1.1 var(--mono); text-align: center;
+}
+#network-notice {
+  max-width: 60rem; margin: .5rem auto; padding: .5rem .8rem; color: #ffe6ad;
+  border: 1px solid #9d8052; background: #211b12; font-size: .85rem;
+}
+#network-notice button { padding: .45rem; color: inherit; background: transparent; border: 0; text-decoration: underline; }
+.panel-station .p-wallet-choice { display: grid; gap: 5px; margin-block: 12px; }
+.panel-station .p-wallet-choice select { width: 100%; min-height: 44px; padding-inline: 10px; font: inherit; }
+.panel-station .p-wallet-progress { margin-top: .75rem; color: #f2d9a7; }
+.panel-station button:disabled { cursor: wait; opacity: .65; }
+.panel-station .p-state-failed { color: #ffb89d; }
+.panel-station .p-state-failed::before { background: #ec9e85; }
+.season-stamp .live-today { font-size: .65rem; }
+
+#inline-reader {
+  container-type: inline-size; min-width: 0; align-self: stretch; color: #d9e4d7; background: var(--screen);
+  border: 2px solid #292e29; box-shadow: inset 0 0 0 1px #697366, inset 0 0 0 3px #182b1c;
+}
+#inline-rest { padding: 14px; }
+#inline-rest .terminal-key { width: 100%; margin: 0; }
+.site-footer { margin: 8px var(--edge) 10px; padding-top: 5px; }
+
+@media (min-width: 721px) and (max-width: 999px) and (max-height: 520px) and (min-aspect-ratio: 7/4) {
+  .site-header { height: 44px; }
+  .calendar-station .nameplate { min-height: 50px; }
+  .calendar-station .introduction h1 { font-size: 28px; }
+  .calendar-layout { grid-template-columns: minmax(0, min(62%, calc(150svh - 171px))) minmax(0, 1fr); }
+}
+@media (max-width: 720px) {
+  :root { --edge: 3px; }
+  html { scrollbar-gutter: auto; }
+  .site-header { height: 48px; margin-inline: 10px; }
+  .calendar-station { padding: 2px; }
+  .calendar-station .nameplate { min-height: 57px; padding: 6px 10px; }
+  .calendar-station .introduction h1 { font-size: clamp(25px, 7.5vw, 36px); }
+  .calendar-station .introduction p { margin-top: 2px; }
+  .calendar-layout { gap: 2px; margin-top: 2px; }
+  .phone-register { min-height: 46px; }
+  .site-footer { margin-inline: 9px; }
+}

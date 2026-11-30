@@ -1,0 +1,16 @@
+{
+  "chainId": 1,
+  "contractAddress": "0xa6c835F3791BeA91820267155E1291b752128376",
+  "deploymentBlock": 26531275,
+  "rpcUrls": [
+    "https://ethereum-rpc.publicnode.com",
+    "https://ethereum.public.blockpi.network/v1/rpc/public"
+  ],
+  "multicallAddress": "0xca11bde05977b3631167028862be2a173976ca11",
+  "imdAddress": "0xd34a99bc0f67ae1bbd63c660e6d0b0dd03e263b7",
+  "intakeAddress": "0xa43e6f75ee006411f79ac1c84120606c2330de82",
+  "gateway": "https://imd-ipfs.xyz/ipfs/",
+  "apiBase": "https://api.imd.fun",
+  "deploymentTx": "0xe0508890b8fb56958d1c8c33a404a2b6d0e54be82e855a31c8984dd7a36f3acd",
+  "runtimeCodeHash": "0x3b1379d57523adebd4b711ab066166fefd7b97689b2bfa40ab8bfd04718a058d"
+}

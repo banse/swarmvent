@@ -1,0 +1,561 @@
+{
+  "illustration": "advent-house.webp",
+  "calendarArtwork": "advent-house.webp",
+  "width": 1536,
+  "height": 1024,
+  "coordinates": "Shutter boxes use absolute source pixels from the top left. All boxes give left, top, right, bottom with exclusive right and bottom edges. Rows and columns start at 1. The x and y values anchor each closed date with centered alignment and a middle baseline. Frame boxes are relative to the shutter.",
+  "hinge": "left",
+  "frame": {
+    "asset": "advent-frame.webp",
+    "width": 170,
+    "height": 170,
+    "artworkBox": [
+      18,
+      5,
+      152,
+      139
+    ],
+    "plaqueBox": [
+      54,
+      139,
+      116,
+      169
+    ]
+  },
+  "shutters": [
+    {
+      "day": 1,
+      "row": 4,
+      "column": 1,
+      "level": "Ground floor",
+      "x": 271.49,
+      "y": 832.04,
+      "leafBox": [
+        187,
+        745,
+        357,
+        915
+      ],
+      "panelBox": [
+        225,
+        780,
+        320,
+        875
+      ],
+      "paint": "spruce",
+      "ink": "#fff1d0",
+      "foregroundBox": [
+        187,
+        902,
+        238,
+        915
+      ]
+    },
+    {
+      "day": 2,
+      "row": 3,
+      "column": 3,
+      "level": "Third row",
+      "x": 667.49,
+      "y": 655.04,
+      "leafBox": [
+        583,
+        568,
+        753,
+        738
+      ],
+      "panelBox": [
+        621,
+        603,
+        716,
+        698
+      ],
+      "paint": "cranberry",
+      "ink": "#fff1d0"
+    },
+    {
+      "day": 3,
+      "row": 1,
+      "column": 2,
+      "level": "Top row",
+      "x": 469.49,
+      "y": 301.04,
+      "leafBox": [
+        385,
+        214,
+        555,
+        384
+      ],
+      "panelBox": [
+        423,
+        249,
+        518,
+        344
+      ],
+      "paint": "cream",
+      "ink": "#251a15"
+    },
+    {
+      "day": 4,
+      "row": 2,
+      "column": 5,
+      "level": "Second row",
+      "x": 1063.49,
+      "y": 478.04,
+      "leafBox": [
+        979,
+        391,
+        1149,
+        561
+      ],
+      "panelBox": [
+        1017,
+        426,
+        1112,
+        521
+      ],
+      "paint": "cranberry",
+      "ink": "#fff1d0"
+    },
+    {
+      "day": 5,
+      "row": 1,
+      "column": 6,
+      "level": "Top row",
+      "x": 1261.49,
+      "y": 301.04,
+      "leafBox": [
+        1177,
+        214,
+        1347,
+        384
+      ],
+      "panelBox": [
+        1215,
+        249,
+        1310,
+        344
+      ],
+      "paint": "cream",
+      "ink": "#251a15"
+    },
+    {
+      "day": 6,
+      "row": 3,
+      "column": 1,
+      "level": "Third row",
+      "x": 271.49,
+      "y": 655.04,
+      "leafBox": [
+        187,
+        568,
+        357,
+        738
+      ],
+      "panelBox": [
+        225,
+        603,
+        320,
+        698
+      ],
+      "paint": "cream",
+      "ink": "#251a15"
+    },
+    {
+      "day": 7,
+      "row": 4,
+      "column": 6,
+      "level": "Ground floor",
+      "x": 1261.49,
+      "y": 832.04,
+      "leafBox": [
+        1177,
+        745,
+        1347,
+        915
+      ],
+      "panelBox": [
+        1215,
+        780,
+        1310,
+        875
+      ],
+      "paint": "cranberry",
+      "ink": "#fff1d0"
+    },
+    {
+      "day": 8,
+      "row": 1,
+      "column": 4,
+      "level": "Top row",
+      "x": 865.49,
+      "y": 301.04,
+      "leafBox": [
+        781,
+        214,
+        951,
+        384
+      ],
+      "panelBox": [
+        819,
+        249,
+        914,
+        344
+      ],
+      "paint": "spruce",
+      "ink": "#fff1d0"
+    },
+    {
+      "day": 9,
+      "row": 4,
+      "column": 2,
+      "level": "Ground floor",
+      "x": 469.49,
+      "y": 832.04,
+      "leafBox": [
+        385,
+        745,
+        555,
+        915
+      ],
+      "panelBox": [
+        423,
+        780,
+        518,
+        875
+      ],
+      "paint": "cranberry",
+      "ink": "#fff1d0"
+    },
+    {
+      "day": 10,
+      "row": 2,
+      "column": 3,
+      "level": "Second row",
+      "x": 667.49,
+      "y": 478.04,
+      "leafBox": [
+        583,
+        391,
+        753,
+        561
+      ],
+      "panelBox": [
+        621,
+        426,
+        716,
+        521
+      ],
+      "paint": "cream",
+      "ink": "#251a15"
+    },
+    {
+      "day": 11,
+      "row": 2,
+      "column": 2,
+      "level": "Second row",
+      "x": 469.49,
+      "y": 478.04,
+      "leafBox": [
+        385,
+        391,
+        555,
+        561
+      ],
+      "panelBox": [
+        423,
+        426,
+        518,
+        521
+      ],
+      "paint": "spruce",
+      "ink": "#fff1d0"
+    },
+    {
+      "day": 12,
+      "row": 3,
+      "column": 5,
+      "level": "Third row",
+      "x": 1063.49,
+      "y": 655.04,
+      "leafBox": [
+        979,
+        568,
+        1149,
+        738
+      ],
+      "panelBox": [
+        1017,
+        603,
+        1112,
+        698
+      ],
+      "paint": "cranberry",
+      "ink": "#fff1d0"
+    },
+    {
+      "day": 13,
+      "row": 3,
+      "column": 2,
+      "level": "Third row",
+      "x": 469.49,
+      "y": 655.04,
+      "leafBox": [
+        385,
+        568,
+        555,
+        738
+      ],
+      "panelBox": [
+        423,
+        603,
+        518,
+        698
+      ],
+      "paint": "cranberry",
+      "ink": "#fff1d0"
+    },
+    {
+      "day": 14,
+      "row": 1,
+      "column": 5,
+      "level": "Top row",
+      "x": 1063.49,
+      "y": 301.04,
+      "leafBox": [
+        979,
+        214,
+        1149,
+        384
+      ],
+      "panelBox": [
+        1017,
+        249,
+        1112,
+        344
+      ],
+      "paint": "spruce",
+      "ink": "#fff1d0"
+    },
+    {
+      "day": 15,
+      "row": 4,
+      "column": 5,
+      "level": "Ground floor",
+      "x": 1063.49,
+      "y": 832.04,
+      "leafBox": [
+        979,
+        745,
+        1149,
+        915
+      ],
+      "panelBox": [
+        1017,
+        780,
+        1112,
+        875
+      ],
+      "paint": "spruce",
+      "ink": "#fff1d0"
+    },
+    {
+      "day": 16,
+      "row": 2,
+      "column": 6,
+      "level": "Second row",
+      "x": 1261.49,
+      "y": 478.04,
+      "leafBox": [
+        1177,
+        391,
+        1347,
+        561
+      ],
+      "panelBox": [
+        1215,
+        426,
+        1310,
+        521
+      ],
+      "paint": "cream",
+      "ink": "#251a15"
+    },
+    {
+      "day": 17,
+      "row": 1,
+      "column": 1,
+      "level": "Top row",
+      "x": 271.49,
+      "y": 301.04,
+      "leafBox": [
+        187,
+        214,
+        357,
+        384
+      ],
+      "panelBox": [
+        225,
+        249,
+        320,
+        344
+      ],
+      "paint": "spruce",
+      "ink": "#fff1d0"
+    },
+    {
+      "day": 18,
+      "row": 4,
+      "column": 3,
+      "level": "Ground floor",
+      "x": 667.49,
+      "y": 832.04,
+      "leafBox": [
+        583,
+        745,
+        753,
+        915
+      ],
+      "panelBox": [
+        621,
+        780,
+        716,
+        875
+      ],
+      "paint": "spruce",
+      "ink": "#fff1d0"
+    },
+    {
+      "day": 19,
+      "row": 2,
+      "column": 1,
+      "level": "Second row",
+      "x": 271.49,
+      "y": 478.04,
+      "leafBox": [
+        187,
+        391,
+        357,
+        561
+      ],
+      "panelBox": [
+        225,
+        426,
+        320,
+        521
+      ],
+      "paint": "cranberry",
+      "ink": "#fff1d0"
+    },
+    {
+      "day": 20,
+      "row": 3,
+      "column": 6,
+      "level": "Third row",
+      "x": 1261.49,
+      "y": 655.04,
+      "leafBox": [
+        1177,
+        568,
+        1347,
+        738
+      ],
+      "panelBox": [
+        1215,
+        603,
+        1310,
+        698
+      ],
+      "paint": "spruce",
+      "ink": "#fff1d0"
+    },
+    {
+      "day": 21,
+      "row": 1,
+      "column": 3,
+      "level": "Top row",
+      "x": 667.49,
+      "y": 301.04,
+      "leafBox": [
+        583,
+        214,
+        753,
+        384
+      ],
+      "panelBox": [
+        621,
+        249,
+        716,
+        344
+      ],
+      "paint": "cranberry",
+      "ink": "#fff1d0"
+    },
+    {
+      "day": 22,
+      "row": 3,
+      "column": 4,
+      "level": "Third row",
+      "x": 865.49,
+      "y": 655.04,
+      "leafBox": [
+        781,
+        568,
+        951,
+        738
+      ],
+      "panelBox": [
+        819,
+        603,
+        914,
+        698
+      ],
+      "paint": "spruce",
+      "ink": "#fff1d0"
+    },
+    {
+      "day": 23,
+      "row": 2,
+      "column": 4,
+      "level": "Second row",
+      "x": 865.49,
+      "y": 478.04,
+      "leafBox": [
+        781,
+        391,
+        951,
+        561
+      ],
+      "panelBox": [
+        819,
+        426,
+        914,
+        521
+      ],
+      "paint": "cream",
+      "ink": "#251a15"
+    },
+    {
+      "day": 24,
+      "row": 4,
+      "column": 4,
+      "level": "Ground floor",
+      "x": 865.49,
+      "y": 832.04,
+      "leafBox": [
+        781,
+        745,
+        951,
+        915
+      ],
+      "panelBox": [
+        819,
+        780,
+        914,
+        875
+      ],
+      "paint": "cream",
+      "ink": "#251a15"
+    }
+  ]
+}

@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#000000">
+  <meta name="description" content="Explore 24 doors on the Little Computer Pepes house and add a word to the IMD swarm’s daily Advent artwork.">
+  <title>Swarmvent Calendar</title>
+  <link rel="icon" href="./assets/door.svg" type="image/svg+xml">
+  <link rel="preload" as="font" type="font/ttf" href="./assets/plex-regular.ttf" crossorigin>
+  <link rel="preload" as="font" type="font/ttf" href="./assets/gloock.ttf" crossorigin>
+  <link rel="stylesheet" href="./site.css">
+  <link rel="stylesheet" href="./panels.css">
+  <link rel="stylesheet" href="./calendar.css">
+  <link id="desktop-layout" rel="stylesheet" href="./calendar-desktop.css" media="(min-width: 1000px), (min-width: 721px) and (pointer: fine)">
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+  <a class="skip" href="#main-content">Skip to calendar</a>
+  <header class="site-header">
+    <a class="imd-brand" href="https://imd.fun/" aria-label="IMD home">
+      <span class="imd-symbol" aria-hidden="true"><i></i></span><span class="imd-name">IMD</span>
+    </a>
+    <nav class="primary-nav" aria-label="Main navigation">
+      <a class="calendar-nav" href="#calendar">Calendar</a>
+      <a href="#my-doors">My doors</a>
+      <a class="menu-nav" href="#menu">Menu</a>
+      <a class="how-nav" href="#how">How it works</a>
+      <a id="wallet-nav" class="wallet-nav" href="#wallet">Connect</a>
+    </nav>
+  </header>
+
+  <main class="station calendar-station" id="main-content" tabindex="-1">
+    <section class="nameplate" aria-label="Calendar overview">
+      <div class="introduction">
+        <h1>Swarmvent Calendar</h1>
+        <p><span class="desktop-copy">Add a word to the IMD swarm’s daily Advent artwork.</span><span class="phone-copy">Add a word to the IMD swarm’s Advent art.</span></p>
+      </div>
+      <div class="season-stamp">
+        <b>01–24 Dec 2026</b>
+        <span class="open-count">Loading doors…</span>
+        <span class="live-today" hidden></span>
+      </div>
+      <button class="list-key" id="calendar-list" type="button" data-house-list><i class="list-mark" aria-hidden="true"></i>Door list</button>
+    </section>
+
+    <div class="calendar-layout">
+      <div class="house-column">
+        <div id="facade" class="facade" role="group" aria-label="The 24 doors of the Advent house" aria-describedby="door-keys">
+          <img class="facade-image" src="./assets/advent-house.webp" width="1536" height="1024" fetchpriority="high" alt="Four rows of six cranberry, spruce and cream doors on a snowy gabled house. Pepe and his dog wait beside the mailbox.">
+          <div id="doors"></div>
+        </div>
+        <p class="sr-only" id="door-keys">Use the arrow keys to move between doors and Enter to see a door’s details.</p>
+        <div class="phone-register">
+          <div class="season-stamp"><b>01–24 Dec 2026</b><span class="open-count">Loading doors…</span><span class="live-today" hidden></span></div>
+          <button class="list-key" id="phone-list" type="button" data-house-list><i class="list-mark" aria-hidden="true"></i>Door list</button>
+        </div>
+      </div>
+      <aside id="inline-reader" aria-label="Calendar details">
+        <div id="inline-panel" class="panel-station" hidden></div>
+        <div id="inline-rest" hidden>
+          <a id="view-door" class="terminal-key" href="#door/1"><span>View Door 01</span><i class="arrow" aria-hidden="true"></i></a>
+        </div>
+      </aside>
+    </div>
+    <noscript><p class="load-error">Enable JavaScript to select a door and see its opening time.</p></noscript>
+  </main>
+  <dialog id="door-popup" aria-labelledby="door-popup-title">
+    <div class="panel-station"></div>
+  </dialog>
+  <div id="network-notice" role="status" hidden><span></span> <button type="button">Retry connection</button></div>
+  <footer class="site-footer">
+    <span>Experimental software, use at your own risk.</span>
+    <a id="site-mode" href="#how">Calendar details</a>
+    <time id="site-time"></time>
+  </footer>
+</body>
+</html>

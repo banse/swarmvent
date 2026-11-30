@@ -1,0 +1,35 @@
+/* The controller reads this stylesheet's media attribute to select the same layout. */
+:root {
+  --navigation-height: clamp(46px, 5.6svh, 60px);
+  --nameplate-height: clamp(62px, 6.8svh, 76px);
+  --scene-height: max(220px, calc(100svh - var(--navigation-height) - var(--nameplate-height) - 46px));
+}
+.site-header { height: var(--navigation-height); }
+.site-footer { margin-bottom: 0; }
+.calendar-station {
+  container-type: inline-size;
+  width: min(calc(100% - var(--edge) - var(--edge)), calc(var(--scene-height) * 1.5 + 12px));
+  margin-inline: auto;
+}
+.calendar-station .nameplate { min-height: var(--nameplate-height); padding-block: 4px; }
+.calendar-station .introduction h1 { font-size: clamp(29px, 2.4vw, 40px); line-height: 1.04; }
+.calendar-layout { display: block; }
+#inline-reader { display: none; }
+
+@container (max-width: 650px) {
+  .nameplate {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "title list" "season list"; gap: 1px 10px;
+  }
+  .nameplate .introduction { grid-area: title; }
+  .calendar-station .nameplate .introduction h1 { font-size: clamp(21px, 5cqw, 29px); }
+  .nameplate .introduction p { display: none; }
+  .nameplate .season-stamp { grid-area: season; display: flex; gap: 8px; text-align: left; align-items: baseline; }
+  .nameplate .season-stamp b, .nameplate .season-stamp span { font-size: .65rem; }
+  .nameplate .list-key { grid-area: list; min-height: 36px; }
+}
+@media (max-height: 560px) {
+  :root { --navigation-height: 40px; --nameplate-height: 50px; --scene-height: max(150px, calc(100svh - 124px)); }
+  .calendar-station .nameplate { padding-block: 2px; }
+  .calendar-station .introduction h1 { font-size: 26px; }
+}
