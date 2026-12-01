@@ -12,16 +12,18 @@ function isLocal(host) {
 }
 
 function isPrivate(host) {
+  host = host.replace(/\.$/,'');
   if (host.startsWith('[')) return /^\[(?:0*:|f[cd]|fe[89ab])/i.test(host);
   return !host.includes('.') || host.endsWith('.local') || host.endsWith('.localhost') ||
     /^(?:0|10|127)\.|^169\.254\.|^192\.168\.|^172\.(?:1[6-9]|2\d|3[01])\./.test(host);
 }
 
-function endpoint(value) {
+function endpoint(value, publicUrl, chainId) {
   const u = new URL(value);
+  const loopback = chainId !== 1 && isLocal(u.hostname) && ['http:','https:'].includes(u.protocol);
   if (u.username || u.password || u.search || u.hash ||
-      (u.protocol !== 'https:' && !(u.protocol === 'http:' && isLocal(u.hostname)))) {
-    throw Error('Use an HTTPS media endpoint or a local rehearsal origin.');
+      (u.origin !== new URL(publicUrl).origin && !loopback)) {
+    throw Error('Use the official HTTPS media endpoint or a local rehearsal origin.');
   }
   if (!u.pathname.endsWith('/')) u.pathname += '/';
   return u;
@@ -41,8 +43,15 @@ function cleanPath(path) {
   } catch { return false; }
 }
 
-function mediaUrls(gateway, api) {
+function mediaUrls({gateway:gatewayUrl = IMD_GATEWAY, apiBase = IMD_API, chainId} = {}) {
+  const gateway = endpoint(gatewayUrl, IMD_GATEWAY, chainId), api = endpoint(apiBase, IMD_API, chainId);
+  if (gateway.pathname === '/') gateway.pathname = '/ipfs/';
   const localOrigins = new Set([api, gateway].filter(u => isLocal(u.hostname)).map(u => u.origin));
+  function trusted(href) {
+    if (!href) return false;
+    const origin = new URL(href).origin;
+    return origin === gateway.origin || origin === api.origin;
+  }
   function http(raw, relativeTo) {
     if (typeof raw !== 'string' || !raw || raw.trim() !== raw || raw.startsWith('//') || /[\\\u0000-\u001f\u007f]/.test(raw)) return null;
     const path = raw.replace(/^https?:\/\/[^/?#]+/i, '').split(/[?#]/)[0];
@@ -64,10 +73,31 @@ function mediaUrls(gateway, api) {
   function asset(raw, relativeTo) {
     return ipfs(raw) || http(raw, relativeTo);
   }
-  return {http, ipfs, asset};
+  return {http, ipfs, asset, trusted, gateway, api};
 }
 
-async function readJson(url, {fetchImpl, timeoutMs, signal}, expectedHash) {
+// Apply the same origin check when assigning a source to an image, poster or film.
+// The preview artwork uses relative paths so both root and subdirectory hosts work.
+export function displayArtwork(art, config) {
+  if (!art) return null;
+  const urls = mediaUrls(config);
+  function source(raw) {
+    if (typeof raw === 'string' && /^\.\/assets\/[a-z\d_./-]+$/i.test(raw) && cleanPath(raw.slice(2))) return raw;
+    const href = urls.http(raw);
+    return urls.trusted(href) ? href : null;
+  }
+  const image = source(art.image), video = source(art.video);
+  const externalLinks = [];
+  for (const {kind,href:raw} of [...(art.externalLinks || []),{kind:'image',href:art.image},{kind:'video',href:art.video}]) {
+    const href = urls.http(raw);
+    if (href && !urls.trusted(href) && ['record','image','video'].includes(kind) &&
+        !externalLinks.some(link => link.href === href && link.kind === kind)) externalLinks.push({kind,href});
+  }
+  return {...art, image, video, thumbnail:source(art.thumbnail) || image, externalLinks};
+}
+
+async function readJson(url, {urls, fetchImpl, timeoutMs, signal}, expectedHash) {
+  if (!urls.trusted(url)) throw Error('This delivery record is hosted externally.');
   const timeout = AbortSignal.timeout(timeoutMs);
   const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
   const response = await fetchImpl(url, {credentials: 'omit', redirect: 'error', signal: requestSignal, headers: {Accept: 'application/json'}});
@@ -96,7 +126,7 @@ async function readJson(url, {fetchImpl, timeoutMs, signal}, expectedHash) {
     position += part.length;
   }
   if (expectedHash) {
-    const {keccak256} = await import('./vendor/ethers.mjs');
+    const {keccak256} = await import('./assets/ethers.mjs');
     if (!HASH.test(expectedHash) || keccak256(bytes) !== expectedHash.toLowerCase()) {
       throw Error('The delivered record does not match its onchain hash.');
     }
@@ -145,6 +175,10 @@ function locateResult(resultUri, urls, api) {
   const href = ipfs || (snapshot ? urls.http(resultUri.replace(/^\//, ''), api) : urls.http(resultUri));
   if (!href) return {};
   const resultUrl = new URL(href);
+  if (!urls.trusted(href)) {
+    const kind = IMAGE.test(resultUrl.pathname) ? 'image' : VIDEO.test(resultUrl.pathname) ? 'video' : 'record';
+    return {external:{kind,href}};
+  }
   if (!ipfs) {
     const path = /^\/ipfs\/([A-Za-z0-9]+)(\/.*)?$/.exec(resultUrl.pathname);
     if (path) ipfs = urls.ipfs('ipfs://' + path[1] + (path[2] || '/'));
@@ -163,10 +197,26 @@ function locateResult(resultUri, urls, api) {
   };
 }
 
-export function deliveryRecordUrl(uri, {gateway = IMD_GATEWAY, apiBase = IMD_API} = {}) {
-  const api = endpoint(apiBase), ipfs = endpoint(gateway);
-  if (ipfs.pathname === '/') ipfs.pathname = '/ipfs/';
-  const {manifest} = locateResult(uri,mediaUrls(ipfs,api),api);
+function locateDoor(door, urls) {
+  if (!door.ownerMedia) return locateResult(door.resultUri,urls,urls.api);
+  return {
+    image:urls.asset(door.ownerMedia.image),
+    video:[6,24].includes(Number(door.day)) ? urls.asset(door.ownerMedia.animation) : null,
+  };
+}
+
+// An approved file can still redirect elsewhere. A visitor can open its original
+// URI after an embed fails, without the page following that redirect on its own.
+export function deliveryFileLinks(door, config) {
+  const {image,video,external} = locateDoor(door,mediaUrls(config));
+  if (external) return [external];
+  return [{kind:'image',href:image},{kind:'video',href:video}].filter(link=>link.href);
+}
+
+export function deliveryRecordUrl(uri, config) {
+  const urls = mediaUrls(config);
+  const {api,gateway:ipfs} = urls;
+  const {manifest} = locateResult(uri,urls,api);
   if (!manifest) return null;
   const url = new URL(manifest);
   if (url.origin === ipfs.origin && url.pathname.startsWith(ipfs.pathname)) return url.href;
@@ -197,11 +247,9 @@ async function jobResult(door, config) {
   return job;
 }
 
-export function createMediaResolver({gateway = IMD_GATEWAY, apiBase = IMD_API, fetchImpl = globalThis.fetch, timeoutMs = 8000} = {}) {
-  const api = endpoint(apiBase);
-  const ipfsGateway = endpoint(gateway);
-  if (ipfsGateway.pathname === '/') ipfsGateway.pathname = '/ipfs/';
-  const urls = mediaUrls(ipfsGateway, api);
+export function createMediaResolver({gateway, apiBase, chainId, fetchImpl = globalThis.fetch, timeoutMs = 8000} = {}) {
+  const urls = mediaUrls({gateway,apiBase,chainId});
+  const {api} = urls;
   return async function resolveArtwork(door, {failedUrls = [], signal} = {}) {
     signal?.throwIfAborted();
     const day = Number(door.day);
@@ -209,22 +257,26 @@ export function createMediaResolver({gateway = IMD_GATEWAY, apiBase = IMD_API, f
     const isFilm = day === 6 || day === 24;
     const failed = new Set(failedUrls);
     const assets = {image: null, video: null};
-    const keep = (kind, url) => { if (!assets[kind] && url && !failed.has(url)) assets[kind] = url; };
+    const links = new Map();
+    const keep = (kind, url) => {
+      if (!url || failed.has(url)) return;
+      if (!urls.trusted(url)) {
+        if (!links.has(kind)) links.set(kind,url);
+      } else if (!assets[kind]) assets[kind] = url;
+    };
     const alt = 'Advent ' + (isFilm ? 'film poster' : 'illustration') + ' for Door ' + String(day).padStart(2, '0') + '.';
     const artwork = () => {
-      if (!assets.image && !assets.video) throw Error('The delivered artwork is unavailable. Try loading it again.');
-      return {...assets,thumbnail:assets.image,videoUnavailable:isFilm && !assets.video,alt};
+      const externalLinks = Array.from(links, ([kind,href]) => ({kind,href}));
+      if (!assets.image && !assets.video && !externalLinks.length) throw Error('The delivered artwork is unavailable. Try loading it again.');
+      return {...assets,thumbnail:assets.image,videoUnavailable:isFilm && !assets.video && !links.has('video'),alt,externalLinks};
     };
-    if (door.ownerMedia) {
-      keep('image', urls.asset(door.ownerMedia.image));
-      if (isFilm) keep('video', urls.asset(door.ownerMedia.animation));
-      return artwork();
-    }
-    const complete = () => Boolean(assets.image && (!isFilm || assets.video));
-    const config = {api, fetchImpl, timeoutMs, signal};
-    const result = locateResult(door.resultUri, urls, api);
+    const result = locateDoor(door,urls);
+    if (result.external) keep(result.external.kind,result.external.href);
     keep('image', result.image);
     if (isFilm) keep('video', result.video);
+    if (door.ownerMedia) return artwork();
+    const complete = () => Boolean(assets.image && (!isFilm || assets.video));
+    const config = {api, urls, fetchImpl, timeoutMs, signal};
     if (result.canonical) {
       keep('image', new URL(isFilm ? 'artifacts/poster.png' : 'artifacts/print.png', result.directory).href);
       if (isFilm) keep('video', new URL('artifacts/video.mp4', result.directory).href);

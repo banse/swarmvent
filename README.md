@@ -10,4 +10,4 @@ contract and its hosted site live in the swarm's project repository, https://git
 The calendar contract: SwarmventCalendar on Ethereum mainnet (chain 1), 0xa6c835F3791BeA91820267155E1291b752128376.
 
 Fonts: Gloock and IBM Plex (`web/assets/*-license.txt`). ethers.js is vendored under its MIT license
-(`web/vendor/ethers-LICENSE.md`).
+(`web/assets/ethers-LICENSE.md`).

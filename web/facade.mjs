@@ -1,4 +1,5 @@
 import {doorLocation} from './navigation.mjs';
+import {displayArtwork} from './media.mjs';
 
 const stateNames = {
   upcoming: 'Closed until its date', collecting: 'Collecting', funded: 'The swarm is making the artwork',
@@ -48,18 +49,19 @@ export function mountFacade(container, map, openDoor) {
   });
 }
 
-export function updateFacade(main, doors, model, selected, desktop) {
-  let open = 0;
+export function updateFacade(main, doors, model, selected, desktop, deployment) {
+  let funded = 0;
   const hasDoorFocus = main.querySelector('#doors').contains(document.activeElement);
   for (const door of doors) {
     const state = model.door(door.day);
+    const art = displayArtwork(state.artwork,deployment);
     const button = main.querySelector('#door-' + door.day);
     const fullyOpen = ['funded','delivered','failed'].includes(state.status);
     const fraction = fullyOpen ? 1 : state.status === 'collecting' ? Math.min(1, state.raised / 0.5) : 0;
-    if (fullyOpen) open++;
+    if (fullyOpen) funded++;
     button.dataset.status = state.status;
     button.classList.toggle('is-ajar', fraction > 0);
-    button.classList.toggle('has-art', Boolean(state.artwork));
+    button.classList.toggle('has-art', Boolean(art?.thumbnail || art?.video));
     button.classList.toggle('is-selected', door.day === selected);
     button.style.setProperty('--closed-share', String(1 - fraction));
     button.setAttribute('aria-pressed', String(door.day === selected));
@@ -78,18 +80,18 @@ export function updateFacade(main, doors, model, selected, desktop) {
     button.title = label;
 
     const picture = button.querySelector('.door-art');
-    const src = state.artwork?.thumbnail || state.artwork?.image;
+    const src = art?.thumbnail;
     picture.hidden = !src;
     if (src && picture.getAttribute('src') !== src) picture.src = src;
     if (!src) picture.removeAttribute('src');
     const words = button.querySelector('.door-words');
     let caption = '';
     if (reopened) caption = 'Reopened';
-    if (!src && state.status === 'delivered') caption = state.artwork?.video ? 'Film' : 'Delivered';
+    if (!src && state.status === 'delivered') caption = art?.video ? 'Film' : 'Delivered';
     words.classList.toggle('frame-caption',Boolean(caption));
     words.textContent = caption || (fraction > 0 && !src ? state.words.join(' ') : '');
   }
-  for (const count of main.querySelectorAll('.open-count')) count.textContent = open + ' of 24 doors open';
+  for (const count of main.querySelectorAll('.open-count')) count.textContent = funded + ' of 24 doors funded';
   for (const list of main.querySelectorAll('[data-house-list]')) {
     list.setAttribute('aria-controls', desktop ? 'door-popup' : 'inline-panel');
     if (desktop) list.setAttribute('aria-haspopup', 'dialog');

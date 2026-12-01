@@ -24,7 +24,7 @@
   .nameplate .introduction { grid-area: title; }
   .calendar-station .nameplate .introduction h1 { font-size: clamp(21px, 5cqw, 29px); }
   .nameplate .introduction p { display: none; }
-  .nameplate .season-stamp { grid-area: season; display: flex; gap: 8px; text-align: left; align-items: baseline; }
+  .nameplate .season-stamp { grid-area: season; display: flex; flex-wrap: wrap; gap: 1px 8px; text-align: left; align-items: baseline; }
   .nameplate .season-stamp b, .nameplate .season-stamp span { font-size: .65rem; }
   .nameplate .list-key { grid-area: list; min-height: 36px; }
 }

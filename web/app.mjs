@@ -111,7 +111,7 @@ function renderCalendar() {
     main.replaceChildren(calendarLayout.content.cloneNode(true));
     mountFacade(main.querySelector('#doors'), map, openDoor);
   }
-  updateFacade(main, map.shutters, model, selected, desktop.matches);
+  updateFacade(main, map.shutters, model, selected, desktop.matches, deployment);
 
   const reader = main.querySelector('#inline-panel');
   const rest = main.querySelector('#inline-rest');
@@ -182,7 +182,7 @@ function scheduleLiveUpdate(event = {}) {
     scheduled = false;
     if (followToday) selected = model.today();
     updateNavigation(underlyingPage());
-    if (main.dataset.panel === 'calendar') updateFacade(main,map.shutters,model,selected,desktop.matches);
+    if (main.dataset.panel === 'calendar') updateFacade(main,map.shutters,model,selected,desktop.matches,deployment);
     updateClock();
     if (liveDigest() === panelDigest) return;
     const lightbox = document.querySelector('.p-art-dialog:modal');
@@ -194,7 +194,8 @@ function scheduleLiveUpdate(event = {}) {
     const active = document.activeElement;
     const field = active.closest('.p-contribution') && active.name;
     const position = active.type === 'text' ? [active.selectionStart,active.selectionEnd] : null;
-    const action = active.dataset.act;
+    const action = active.dataset.act === 'discover' && route.view === 'wallet' && wallets().length
+      ? 'connect' : active.dataset.act;
     const hadPanelFocus = active.closest('.panel-station');
     refresh();
     if (!hadPanelFocus) return;
@@ -268,12 +269,17 @@ function updateClock() {
   time.textContent = utcStamp(now);
   time.dateTime = new Date(now).toISOString();
   for (const node of document.querySelectorAll('[data-countdown]')) node.textContent = countdown(Number(node.dataset.countdown), now);
-  if (model.scenario === 'live') {
-    const today = model.door(model.today());
-    const summary = now < today.opensAt ? 'Door 01 opens in ' + countdown(today.opensAt,now) :
-      now >= today.closesAt ? 'Advent archive' :
+  const today = model.door(model.today());
+  let summary = '';
+  if (now < today.opensAt) {
+    summary = 'Door 01 starts collecting in ' + countdown(today.opensAt, now);
+  } else if (model.scenario === 'live') {
+    summary = now >= today.closesAt ? 'Advent archive' :
       'Door ' + String(today.day).padStart(2,'0') + ' · ' + today.raisedExact + ' IMD · ' + countdown(today.closesAt,now) + ' left';
-    for (const el of main.querySelectorAll('.live-today')) { el.hidden = false; el.textContent = summary; }
+  }
+  for (const el of main.querySelectorAll('.live-today')) {
+    el.hidden = !summary;
+    el.textContent = summary;
   }
 }
 
@@ -314,7 +320,7 @@ function syncStorage(event) {
     const day = route.day || selected;
     const affected = key === 'connected' || key.endsWith('-' + day) || (key === 'approval' && reader.querySelector('.p-contribution'));
     if (!affected) {
-      if (main.dataset.panel === 'calendar') updateFacade(main, map.shutters, model, selected, desktop.matches);
+      if (main.dataset.panel === 'calendar') updateFacade(main, map.shutters, model, selected, desktop.matches, deployment);
       return;
     }
   }
@@ -441,9 +447,10 @@ start().catch(error => {
   message.className = 'load-error';
   message.setAttribute('role', 'alert');
   message.append('The calendar could not load. ' + error.message + ' ');
-  const reload = document.createElement('a');
-  reload.href = location.href;
+  const reload = document.createElement('button');
+  reload.type = 'button';
   reload.textContent = 'Try again';
+  reload.addEventListener('click', () => location.reload());
   message.append(reload);
   main.replaceChildren(message);
 });

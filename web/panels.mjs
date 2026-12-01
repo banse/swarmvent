@@ -1,6 +1,6 @@
 import {quoteAmount} from "./calendar.mjs";
 import {countdown, doorLocation} from "./navigation.mjs";
-import {deliveryRecordUrl} from "./media.mjs";
+import {deliveryFileLinks, deliveryRecordUrl, displayArtwork} from "./media.mjs";
 
 const drafts = new WeakMap();
 const inProgress = new WeakSet();
@@ -200,15 +200,19 @@ function priceWarning(door) {
 }
 
 function mediaContent(art) {
-  if (art.video) return `<video controls playsinline muted preload="none"${art.image ? ' poster="' + esc(art.image) + '"' : ''} aria-label="${art.sample ? 'Preview Advent film' : 'Advent film'}">
+  if (art?.video) return `<video controls playsinline muted preload="none"${art.image ? ' poster="' + esc(art.image) + '"' : ''} aria-label="${art.sample ? 'Preview Advent film' : 'Advent film'}">
     <source src="${esc(art.video)}">Your browser does not support this film.</video>`;
-  return `<img src="${esc(art.image)}" alt="${esc(art.alt)}" decoding="async">`;
+  return art?.image ? `<img src="${esc(art.image)}" alt="${esc(art.alt)}" decoding="async">` : "";
 }
 
 function deliveredRecord(ctx, door, draft) {
   const {model} = ctx;
-  const art = door.artwork;
+  const art = displayArtwork(door.artwork,ctx.deployment);
   const hasMedia = Boolean(art?.image || art?.video);
+  const fileNames = {record:"delivery record",image:door.isVideo ? "poster" : "artwork",video:"film"};
+  const fileLinks = links => links.map(({kind,href}) =>
+    `<p><a class="p-text-link" href="${esc(href)}" target="_blank" rel="noopener noreferrer">Open ${fileNames[kind]} on ${esc(new URL(href).host)}</a></p>`).join("");
+  const external = fileLinks(art?.externalLinks || []);
   const sampleCaption = art?.video && art.sample
     ? (door.day === 6 ? "Advent finale sample from Door 24" : "Sample Advent finale film") : "";
   const label = sampleCaption || (door.isVideo ? "Advent film" : "Advent illustration");
@@ -216,14 +220,20 @@ function deliveredRecord(ctx, door, draft) {
   const receipt = !door.ownerMedia && live(model) ? deliveryRecordUrl(door.resultUri,ctx.deployment) : null;
   const unavailable = door.ownerMedia ? "The artwork linked by the owner could not be loaded." :
     "The contract records delivery. Its artwork is unavailable in this browser.";
+  let media;
+  if (hasMedia) {
+    media = `<figure class="p-artwork">${mediaContent(art)}${sampleCaption ? `<figcaption>${esc(sampleCaption)}</figcaption>` : ""}</figure>`;
+  } else if (external) {
+    media = `<div class="p-outcome">${external}</div>`;
+  } else if (ctx.artwork?.status(door.day) === "loading") {
+    media = '<p role="status">Loading the delivered artwork…</p>';
+  } else {
+    const direct = live(model) ? fileLinks(deliveryFileLinks(door,ctx.deployment)) : "";
+    media = `<div class="p-outcome"><p>${unavailable}</p>${direct}${receipt ? `<a class="p-text-link" href="${esc(receipt)}" target="_blank" rel="noopener noreferrer">Open delivery record</a>` : ""}
+      ${live(model) ? command("Retry artwork","retry-art") + '<p class="p-help">Reloading the media is free.</p>' : ""}</div>`;
+  }
   return `<div class="p-selected-record">
-    ${hasMedia ? `<figure class="p-artwork">${mediaContent(art)}
-      ${sampleCaption ? `<figcaption>${esc(sampleCaption)}</figcaption>` : ""}</figure>` +
-      (art.videoUnavailable ? '<p class="p-wallet-progress">Only the film poster is available. ' + command("Reload film","retry-art") + '</p>' : "")
-      : (ctx.artwork?.status(door.day) === "loading" ? '<p role="status">Loading the delivered artwork…</p>' :
-        `<div class="p-outcome"><p>${unavailable}</p>${receipt ? `<a class="p-text-link" href="${esc(receipt)}" target="_blank" rel="noopener noreferrer">Open delivery record</a>` : ""}
-        ${live(model) ? command("Retry artwork","retry-art") + '<p class="p-help">Reloading the media is free.</p>' : ""}</div>`)}
-    <div class="p-record-meta">
+    ${media}<div class="p-record-meta">
       <div class="p-record-status"><strong class="p-state p-state-delivered">${stateNames.delivered}</strong>
         ${door.deliveredAt ? `<time datetime="${new Date(door.deliveredAt).toISOString()}">${utcClock.format(door.deliveredAt)} UTC</time>` : ""}</div>
       <dl class="p-facts">
@@ -232,6 +242,8 @@ function deliveredRecord(ctx, door, draft) {
         <div><dt>Raised</dt><dd>${imd(door.raisedExact ?? door.raised)} / 0.50 IMD</dd></div>
       </dl>
       ${door.ownerMedia ? '<p class="p-help" data-owner-media>Media set by the calendar owner.</p>' : ""}
+      ${hasMedia ? external : ""}
+      ${hasMedia && art.videoUnavailable ? '<p class="p-wallet-progress">Only the film poster is available. ' + command("Reload film","retry-art") + '</p>' : ""}
       ${orderWords(door)}
       ${hasMedia ? `<button type="button" class="terminal-key p-enlarge" data-act="enlarge">${fullSize}<span class="p-forward" aria-hidden="true"></span></button>` : ""}
       ${outcome(ctx, door)}${transactionMessage(ctx,draft)}${feedback(draft.notice)}
@@ -316,17 +328,17 @@ function doorPage(ctx) {
 
 function listPage(ctx) {
   const compact = ctx.inline || ctx.popup;
-  let open = 0;
+  let funded = 0;
   const rows = [...ctx.doors].sort((a,b) => a.day - b.day).map(entry => {
     const d = ctx.model.door(entry.day);
     if (compact) {
-      if (["delivered","funded","failed"].includes(d.status)) open++;
+      if (["delivered","funded","failed"].includes(d.status)) funded++;
       return `<li><a id="list-door-${d.day}" href="#door/${d.day}" data-status="${d.status}" aria-label="Door ${number(d.day)}, ${stateName(d)}">${number(d.day)}</a></li>`;
     }
     return `<li><a id="list-door-${d.day}" href="#door/${d.day}"><span class="p-list-day">Door ${number(d.day)}</span><span class="p-list-place">${esc(doorLocation(entry))}</span>
       <span class="p-list-state">${stateName(d)}</span></a></li>`;
   }).join("");
-  if (compact) return heading("Door list", `01–24 Dec 2026 · ${open} of 24 doors open`, ctx.root.dataset.doorLayout) +
+  if (compact) return heading("Door list", `01–24 Dec 2026 · ${funded} of 24 doors funded`, ctx.root.dataset.doorLayout) +
     `<nav class="p-screen p-door-content" aria-label="December doors"><ol class="p-door-list p-date-grid">${rows}</ol></nav>`;
   return heading("Door list", "1–24 December 2026 · UTC") +
     `<div class="p-screen p-other"><ol class="p-door-list" aria-label="December doors">${rows}</ol></div>`;
@@ -338,7 +350,7 @@ function holdingsPage(ctx) {
     content = `<h2>Your souvenirs</h2><p>Connect a wallet to see its elfed words, free mints and available refunds.</p>${command(live(ctx.model) ? "Connect wallet" : "Connect preview wallet", "wallet")}`;
   } else {
     const holdings = ctx.model.holdings();
-    if (!holdings.length) content = `<h2>No souvenirs yet</h2><p>Add a word to an open door to receive an elfed souvenir. After delivery, each wallet can also mint the day’s artwork once.</p>${pageLink("list","Explore the doors","p-text-link")}`;
+    if (!holdings.length) content = `<h2>No souvenirs yet</h2><p>Add a word while a door is collecting to receive an elfed souvenir. After delivery, each wallet can also mint the day’s artwork once.</p>${pageLink("list","Explore the doors","p-text-link")}`;
     else content = `<h2>Your souvenirs</h2><ul class="p-holdings">${holdings.map(item => {
       const d = ctx.model.door(item.day);
       const claim = item.kind === "claim";
@@ -608,7 +620,16 @@ export function renderPanel(ctx) {
         case "close-door": ctx.closeDoor(); break;
         case "wallet": ctx.openWallet(); break;
         case "return-wallet": (ctx.returnFromWallet || ctx.returnToCalendar)(); break;
-        case "discover": window.dispatchEvent(new Event("eip6963:requestProvider")); ctx.refresh(); break;
+        case "discover":
+          control.focus({preventScroll: true});
+          window.dispatchEvent(new Event("eip6963:requestProvider"));
+          if (ctx.wallets().length) {
+            ctx.refresh(false);
+            root.querySelector('[data-act="connect"]')?.focus({preventScroll: true});
+          } else {
+            status.textContent = "No wallet found. Enable an Ethereum wallet extension or open this site in your wallet browser, then check again.";
+          }
+          break;
         case "connect": {
           const selected = root.querySelector('[name="wallet-provider"]')?.value;
           const wallets = live(model) ? ctx.wallets() : [];
@@ -642,7 +663,7 @@ export function renderPanel(ctx) {
         }
         case "enlarge":
           root.querySelector(".p-artwork video")?.pause();
-          dialog.querySelector("[data-large-art]").innerHTML = mediaContent(model.door(route.day).artwork);
+          dialog.querySelector("[data-large-art]").innerHTML = mediaContent(displayArtwork(model.door(route.day).artwork,ctx.deployment));
           dialog.showModal();
           break;
         case "close-art": dialog.close(); break;

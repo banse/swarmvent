@@ -62,7 +62,7 @@ html { scrollbar-gutter: stable; }
 .panel-station button:disabled { cursor: wait; opacity: .65; }
 .panel-station .p-state-failed { color: #ffb89d; }
 .panel-station .p-state-failed::before { background: #ec9e85; }
-.season-stamp .live-today { font-size: .65rem; }
+.season-stamp .live-today { font-size: .65rem; white-space: normal; }
 
 #inline-reader {
   container-type: inline-size; min-width: 0; align-self: stretch; color: #d9e4d7; background: var(--screen);

@@ -9,7 +9,7 @@ export function createArtworkStore(resolve, onChange) {
     entry.artwork = null;
     Promise.resolve().then(() => resolve(entry.door, {failedUrls:[...entry.failed], signal:controller.signal})).then(art => {
       if (controller.signal.aborted) return;
-      if (!art?.image && !art?.video) throw Error('No artwork in this delivery.');
+      if (!art?.image && !art?.video && !art?.externalLinks?.length) throw Error('No artwork in this delivery.');
       entry.artwork = art;
       entry.status = 'ready';
     }).catch(() => {

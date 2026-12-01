@@ -145,7 +145,6 @@ main:focus { outline: 0; }
   background-position: center; background-size: cover;
 }
 .advent-door.is-ajar .door-leaf {
-  background-image: url("./assets/house.webp");
   background-size: var(--leaf-size); background-position: var(--leaf-position);
   transform: rotateY(var(--door-turn)); border-right: 1px solid #c6a466;
   transition: transform .32s cubic-bezier(.17,.78,.35,1);
@@ -210,6 +209,7 @@ main:focus { outline: 0; }
 .site-footer a:hover { color: #e9ede6; }
 .site-footer time { margin-left: auto; }
 .load-error { background: var(--screen); color: var(--white); font-size: .9rem; padding: 1rem; }
+.load-error button { border: 0; padding: 0; background: none; color: inherit; text-decoration: underline; cursor: pointer; }
 .panel-station { margin-top: 9px; }
 
 @media (min-width: 721px) and (max-width: 1020px) {

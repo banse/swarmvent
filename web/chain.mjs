@@ -11,7 +11,7 @@ import {
   parseEther,
   toQuantity,
   toUtf8String
-} from './vendor/ethers.mjs';
+} from './assets/ethers.mjs';
 import {quoteAmount} from './calendar.mjs';
 
 const TOKEN = new Interface([
