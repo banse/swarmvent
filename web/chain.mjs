@@ -76,10 +76,28 @@ function checkConfig(config) {
   };
 }
 
+// A log read refused for its block span or result size names that limit, and only that refusal
+// splits a range. A rate limit can use the same words ("exceeded"), and must never split one.
+const RATE_LIMIT = /rate.?limit|too many requests|throttl|credits/i;
+const SIZE_LIMIT =
+  /block range|range (?:is|too|limit)|too many|too large|exceed|more than|limit.*(?:block|result)|response size/i;
+
+function classified(e, method, text) {
+  if (method === 'eth_getLogs') {
+    e.archive = /archive/i.test(text);
+    e.sizeLimit = !e.archive && !RATE_LIMIT.test(text) && SIZE_LIMIT.test(text);
+  }
+  return e;
+}
+
 function createRpc(config, fetchImpl) {
-  let id = 0,
-    preferred = 0;
+  let id = 0;
+  // Current-state reads and event-history reads each start at the endpoint that last served them.
+  const preferred = {calls: 0, logs: 0};
   const verified = new Set();
+  // Keyless endpoints such as PublicNode refuse older event history as an archive request (HTTP 403).
+  // Such an endpoint sits out every later log read of this session and keeps serving all other reads.
+  const noHistory = new Set();
   async function post(url, method, params) {
     const requestId = ++id;
     const response = await fetchImpl(url, {
@@ -91,24 +109,33 @@ function createRpc(config, fetchImpl) {
       signal: AbortSignal.timeout(12000),
       body: JSON.stringify({jsonrpc: '2.0', id: requestId, method, params})
     });
-    if (!response.ok) throw Error('Ethereum RPC returned HTTP ' + response.status + '.');
+    if (!response.ok) {
+      let detail = '';
+      try {
+        detail = String((await response.json())?.error?.message || '');
+      } catch {}
+      const e = Error('Ethereum RPC returned HTTP ' + response.status + (detail ? ': ' + detail : '.'));
+      throw classified(e, method, detail);
+    }
     const body = await response.json();
     if (body.id !== requestId || body.jsonrpc !== '2.0') throw Error('Invalid Ethereum RPC response.');
     if (body.error) {
       const e = Error(body.error.message || 'Ethereum RPC call failed.');
       e.code = body.error.code;
       e.data = body.error.data;
-      throw e;
+      throw classified(e, method, body.error.message || '');
     }
     if (!Object.hasOwn(body, 'result')) throw Error('Incomplete Ethereum RPC response.');
     return body.result;
   }
   return async function rpc(method, params = []) {
-    const initial = preferred;
-    let failure;
+    const kind = method === 'eth_getLogs' ? 'logs' : 'calls',
+      initial = preferred[kind];
+    let failure, sizeLimit;
     for (let offset = 0; offset < config.rpcUrls.length; offset++) {
       const index = (initial + offset) % config.rpcUrls.length,
         url = config.rpcUrls[index];
+      if (kind === 'logs' && noHistory.has(url)) continue;
       try {
         if (!verified.has(url)) {
           if (Number(BigInt(await post(url, 'eth_chainId', []))) !== config.chainId)
@@ -120,14 +147,18 @@ function createRpc(config, fetchImpl) {
           verified.delete(url);
           throw Error('Read RPC changed to a different chain.');
         }
-        preferred = index;
+        preferred[kind] = index;
         return result;
       } catch (e) {
         failure = e;
         if (/revert/i.test(e.message)) throw e;
+        if (e.archive) noHistory.add(url);
+        if (e.sizeLimit) sizeLimit ??= e;
       }
     }
-    throw failure;
+    // Another endpoint's outage or archive refusal must not hide a size limit: a smaller range
+    // lets the capped endpoint serve what the others could not.
+    throw sizeLimit || failure || Error('No configured Ethereum RPC serves older event history.');
   };
 }
 
@@ -247,13 +278,7 @@ async function readLogs(rpc, address, topics, start, end) {
       }
       from = to + 1;
     } catch (e) {
-      if (
-        span <= 1 ||
-        !/block range|range (?:is|too|limit)|too many|too large|exceed|more than|limit.*(?:block|result)|response size/i.test(
-          e.message
-        )
-      )
-        throw e;
+      if (span <= 1 || !e.sizeLimit) throw e;
       span = Math.max(1, Math.floor((to - from + 1) / 2));
     }
   }
