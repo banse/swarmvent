@@ -905,7 +905,7 @@ export async function createChainCalendar({
         next.operations.map((entry, i) => [
           entry.media,
           entry.refusedMask,
-          entry.orders.get(next.rows[i].requestId)?.hash
+          entry.orders.get(next.rows[i].requestId)
         ]),
         next.rows,
         next.byDay,
@@ -983,7 +983,8 @@ export async function createChainCalendar({
     const {requestId, resultHash} = row;
     const policy = current.policy[day - 1],
       history = current.operations[day - 1];
-    const orderingTx = history.orders.get(requestId)?.hash || null;
+    const order = history.orders.get(requestId);
+    const orderingTx = order?.hash || null;
     const getOrderingTx = async () => orderingTx;
     const words = Array.from(row.words).slice(0, Number(row.wordCount));
     const skippedSlots = words.map((_, i) => i + 1).filter((slot) => policy.mask & (1 << (slot - 1)));
@@ -1004,6 +1005,7 @@ export async function createChainCalendar({
       contributed: own.paid > 0n,
       myWord: personal?.word || '',
       words,
+      usedWords: order ? words.filter((_, i) => !(order.mask & (1 << i))) : null,
       retryWords: words.filter((_, i) => !skippedSlots.includes(i + 1)),
       skippedSlots,
       skippedWordMask: policy.mask,

@@ -1,5 +1,5 @@
 // A calendar callback can arrive before either host is ready to serve the file.
-export function createArtworkStore(resolve, onChange) {
+export function createArtworkStore(resolve, onChange, resolveJob) {
   const entries = new Map();
   function load(entry) {
     entry.controller?.abort();
@@ -18,19 +18,35 @@ export function createArtworkStore(resolve, onChange) {
       if (!controller.signal.aborted) onChange();
     });
   }
+  function entryFor(door) {
+    if (door.status !== 'delivered') return null;
+    const previous = entries.get(door.day);
+    if (previous && previous.door.resultUri === door.resultUri && previous.door.requestId === door.requestId &&
+        previous.door.resultHash === door.resultHash && previous.door.deliveredAt === door.deliveredAt && previous.door.orderingTx === door.orderingTx &&
+        previous.door.ownerMedia?.image === door.ownerMedia?.image &&
+        previous.door.ownerMedia?.animation === door.ownerMedia?.animation) return previous;
+    previous?.controller?.abort();
+    previous?.jobController?.abort();
+    const entry = {door, failed:new Set(), artwork:null};
+    entries.set(door.day,entry);
+    load(entry);
+    return entry;
+  }
   return {
-    artworkFor(door) {
-      if (door.status !== 'delivered') return null;
-      const previous = entries.get(door.day);
-      if (previous && previous.door.resultUri === door.resultUri && previous.door.requestId === door.requestId &&
-          previous.door.resultHash === door.resultHash && previous.door.deliveredAt === door.deliveredAt && previous.door.orderingTx === door.orderingTx &&
-          previous.door.ownerMedia?.image === door.ownerMedia?.image &&
-          previous.door.ownerMedia?.animation === door.ownerMedia?.animation) return previous.artwork;
-      previous?.controller?.abort();
-      const entry = {door, failed:new Set(), artwork:null};
-      entries.set(door.day,entry);
-      load(entry);
-      return null;
+    artworkFor(door) { return entryFor(door)?.artwork ?? null; },
+    jobFor(door) {
+      const entry = entryFor(door);
+      if (!entry || !resolveJob) return Promise.resolve(null);
+      if (!entry.job) {
+        entry.jobController = new AbortController();
+        const {signal} = entry.jobController;
+        entry.job = Promise.resolve().then(() => resolveJob(door, {signal})).catch(() => null).then(id => {
+          if (id && !signal.aborted) return id;
+          entry.job = null;
+          return null;
+        });
+      }
+      return entry.job;
     },
     status(day) { return entries.get(day)?.status; },
     failed(day, url) {

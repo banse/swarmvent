@@ -105,6 +105,18 @@ function transactionMessage(ctx, draft) {
   return `<p class="p-wallet-progress" role="status">${esc(subject + status)} ${receipt} ${activity}</p>`;
 }
 
+function wordFacts(door) {
+  const paid = door.words || [];
+  const fact = (label, words, empty) =>
+    `<div><dt>${label}</dt><dd>${esc(words.length ? words.join(", ") : empty)}</dd></div>`;
+  if (!door.usedWords) {
+    const empty = door.status === "upcoming" || door.status === "collecting" ? "None yet" : "None";
+    return fact(door.skippedSlots?.length ? "Paid words" : "Contributed words", paid, empty);
+  }
+  const used = fact(door.ownerMedia ? "Order words" : "Words used", door.usedWords, "None");
+  return door.skippedSlots?.length ? used + fact("Paid words", paid, "None") : used;
+}
+
 function detailReadout(door, model) {
   const raised = door.raisedExact ?? door.raised;
   const now = model.nowMs();
@@ -124,6 +136,7 @@ function detailReadout(door, model) {
       <span style="width:${Math.min(100, 200 * door.raised)}%"></span></div>
     ${deadline ? `<div class="p-row p-countdown"><span>${door.status === "upcoming" ? "Opens in" : "Closes in"}</span><strong data-countdown="${deadline}">${countdown(deadline, now)}</strong></div>` : ""}
     <p class="p-timing">${esc(timing)}</p>
+    <dl class="p-facts">${wordFacts(door)}</dl>
   </section>`;
 }
 
@@ -238,7 +251,7 @@ function deliveredRecord(ctx, door, draft) {
         ${door.deliveredAt ? `<time datetime="${new Date(door.deliveredAt).toISOString()}">${utcClock.format(door.deliveredAt)} UTC</time>` : ""}</div>
       <dl class="p-facts">
         <div><dt>Date</dt><dd><time datetime="${new Date(door.opensAt).toISOString().slice(0, 10)}">${utcDate.format(door.opensAt)}</time></dd></div>
-        ${door.words?.length ? `<div><dt>${door.skippedSlots?.length ? "Paid words" : "Words"}</dt><dd>${esc(door.words.join(", "))}</dd></div>` : ""}
+        ${wordFacts(door)}
         <div><dt>Raised</dt><dd>${imd(door.raisedExact ?? door.raised)} / 0.50 IMD</dd></div>
       </dl>
       ${door.ownerMedia ? '<p class="p-help" data-owner-media>Media set by the calendar owner.</p>' : ""}
@@ -298,8 +311,11 @@ function outcome(ctx, door) {
       content += `<p>One free mint per wallet until ${utcShortDate.format(door.closesAt)} at 00:00 UTC. Ethereum gas applies on the live calendar.</p>
         ${!model.wallet || door.canMint || needsNetwork(model) ? walletCommand(model, live(model) ? "Mint free" : "Mint free · preview", "mint") : ""}`;
     } else content += `<p>The mint window has closed. The artwork stays here.</p>`;
-    if (ctx.deployment?.chainId === 1 && live(model) && model.nowMs() >= door.closesAt && /^[1-9]\d*$/.test(String(door.tokenId))) {
-      content += `<a class="p-text-link" href="https://opensea.io/item/ethereum/${esc(ctx.deployment.contractAddress)}/${esc(door.tokenId)}" target="_blank" rel="noopener noreferrer">View on OpenSea</a>`;
+    if (ctx.deployment?.chainId === 1 && live(model)) {
+      const openSea = model.nowMs() >= door.closesAt && /^[1-9]\d*$/.test(String(door.tokenId))
+        ? `<a class="p-text-link" href="https://opensea.io/item/ethereum/${esc(ctx.deployment.contractAddress)}/${esc(door.tokenId)}" target="_blank" rel="noopener noreferrer">View on OpenSea</a>` : "";
+      content += `<div class="p-record-links">${openSea}
+        <a class="p-text-link" data-artwork-job hidden target="_blank" rel="noopener noreferrer">View job on IMD Explorer</a></div>`;
     }
   } else if (door.status === "refundable" || door.status === "closed") {
     content = model.deployedAt >= door.closesAt ? "<h2>Door closed</h2><p>This door’s date ended before the calendar went live.</p>" :
@@ -566,6 +582,20 @@ export function renderPanel(ctx) {
     '<div class="p-wallet-progress" role="status">Showing the last confirmed Ethereum update. <button type="button" class="p-small-key" data-act="refresh-network">Retry connection</button></div>');
   const events = new root.ownerDocument.defaultView.AbortController();
   const options = {signal: events.signal};
+  const jobLink = root.querySelector('[data-artwork-job]');
+  let jobRetry;
+  if (jobLink && ctx.artwork?.jobFor) {
+    const door = model.door(route.day);
+    const showJob = async retry => {
+      const jobId = await ctx.artwork.jobFor(door);
+      if (events.signal.aborted) return;
+      if (jobId) {
+        jobLink.href = "https://explorer.imd.fun/jobs/" + encodeURIComponent(jobId);
+        jobLink.hidden = false;
+      } else if (retry) jobRetry = setTimeout(() => showJob(false), 15000);
+    };
+    showJob(true);
+  }
   setFormCopy(ctx);
   lockActions(ctx);
   // Native Play works with a pointer or keyboard. Later plays respect the viewer's mute choice.
@@ -675,6 +705,7 @@ export function renderPanel(ctx) {
   }, options);
   return () => {
     events.abort();
+    clearTimeout(jobRetry);
     if (dialog?.open) dialog.close();
     clearMedia();
   };

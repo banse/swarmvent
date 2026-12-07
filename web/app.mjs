@@ -361,11 +361,11 @@ async function loadModel() {
   const mode = document.getElementById('site-mode');
   mode.textContent = deployment.chainId === 1 ? 'Ethereum mainnet' : 'Local Ethereum rehearsal';
   mode.title = 'Calendar and contract details';
-  const [{createChainCalendar},{createMediaResolver},abi] = await Promise.all([
+  const [{createChainCalendar},{createMediaResolver,createArtworkJobResolver},abi] = await Promise.all([
     import('./chain.mjs'),import('./media.mjs'),json('./assets/swarmvent-abi.json'),
   ]);
   wallets = discoverWallets(window,scheduleLiveUpdate);
-  artwork = createArtworkStore(createMediaResolver(deployment),scheduleLiveUpdate);
+  artwork = createArtworkStore(createMediaResolver(deployment),scheduleLiveUpdate,createArtworkJobResolver(deployment));
   return createChainCalendar({config:deployment,abi,artworkFor:artwork.artworkFor,onChange:scheduleLiveUpdate});
 }
 

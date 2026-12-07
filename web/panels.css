@@ -175,6 +175,7 @@
 .panel-station .p-outcome a, .panel-station .p-prose a { color: var(--p-green); text-underline-offset: 3px; }
 .panel-station .p-owned { border-top: 1px solid var(--p-rule); padding-top: 13px; margin-top: 18px; }
 .panel-station .p-text-link { display: inline-flex; min-height: 44px; align-items: center; }
+.panel-station .p-record-links { display: grid; justify-items: start; }
 .panel-station .p-prose { line-height: 1.65; }
 .panel-station .p-prose h2 { font-size: 1.15rem; letter-spacing: -.025em; font-weight: 600; }
 .panel-station .p-rules section + section { margin-top: 17px; border-top: 1px solid var(--p-rule); padding-top: 17px; }
@@ -219,7 +220,7 @@
 .panel-station .p-record-status time { color: var(--p-muted); font-size: .75rem; font-variant-numeric: tabular-nums; }
 .panel-station .p-facts { display: grid; gap: 7px; margin: 12px 0 14px; padding-top: 10px; border-top: 1px solid var(--p-rule); }
 .panel-station .p-facts div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: .8rem; line-height: 1.4; }
-.panel-station .p-facts dt { color: var(--p-muted); }
+.panel-station .p-facts dt { flex-shrink: 0; max-width: 46%; color: var(--p-muted); }
 .panel-station .p-facts dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
 .p-record-meta :is([data-skipped-words], [data-retry-words]) { margin: 8px 0; font-size: .82rem; line-height: 1.5; }
 .panel-station .p-enlarge { width: 100%; color: #c5f2cb; font-size: .91rem; font-weight: 600; text-align: left; }
