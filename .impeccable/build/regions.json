@@ -1,0 +1,306 @@
+{
+  "regions": [
+    {
+      "id": "imd-home",
+      "kind": "control",
+      "pixelBox": {
+        "x": 33,
+        "y": 15,
+        "w": 107,
+        "h": 42
+      },
+      "note": "Divided IMD home link"
+    },
+    {
+      "id": "calendar-nav",
+      "kind": "text",
+      "pixelBox": {
+        "x": 167,
+        "y": 28,
+        "w": 70,
+        "h": 15
+      },
+      "note": "Calendar navigation"
+    },
+    {
+      "id": "holdings-nav",
+      "kind": "text",
+      "pixelBox": {
+        "x": 273,
+        "y": 28,
+        "w": 75,
+        "h": 15
+      },
+      "note": "My doors navigation"
+    },
+    {
+      "id": "how-nav",
+      "kind": "text",
+      "pixelBox": {
+        "x": 1026,
+        "y": 28,
+        "w": 106,
+        "h": 15
+      },
+      "note": "How it works link"
+    },
+    {
+      "id": "connect",
+      "kind": "control",
+      "pixelBox": {
+        "x": 1155,
+        "y": 15,
+        "w": 92,
+        "h": 42
+      },
+      "note": "Outlined connect wallet button"
+    },
+    {
+      "id": "title-face",
+      "kind": "chrome",
+      "pixelBox": {
+        "x": 198,
+        "y": 89,
+        "w": 884,
+        "h": 66
+      },
+      "note": "Steel title band"
+    },
+    {
+      "id": "title",
+      "kind": "text",
+      "pixelBox": {
+        "x": 211,
+        "y": 93,
+        "w": 402,
+        "h": 38
+      },
+      "note": "Swarmvent Calendar"
+    },
+    {
+      "id": "description",
+      "kind": "text",
+      "pixelBox": {
+        "x": 211,
+        "y": 132,
+        "w": 414,
+        "h": 17
+      },
+      "note": "One line description of daily contributions"
+    },
+    {
+      "id": "season",
+      "kind": "text",
+      "pixelBox": {
+        "x": 814,
+        "y": 101,
+        "w": 123,
+        "h": 20
+      },
+      "note": "Season dates"
+    },
+    {
+      "id": "door-count",
+      "kind": "text",
+      "pixelBox": {
+        "x": 806,
+        "y": 126,
+        "w": 131,
+        "h": 15
+      },
+      "note": "Count of open doors"
+    },
+    {
+      "id": "list-key",
+      "kind": "control",
+      "pixelBox": {
+        "x": 953,
+        "y": 101,
+        "w": 114,
+        "h": 42
+      },
+      "note": "Door list button"
+    },
+    {
+      "id": "exterior",
+      "kind": "plate",
+      "pixelBox": {
+        "x": 201,
+        "y": 160,
+        "w": 878,
+        "h": 585
+      },
+      "note": "Original Christmas illustration of a three-storey facade, centered, numbered hinged doors, edge-to-edge",
+      "bleed": true
+    },
+    {
+      "id": "terminal",
+      "kind": "chrome",
+      "pixelBox": {
+        "x": 198,
+        "y": 749,
+        "w": 884,
+        "h": 94
+      },
+      "note": "Recessed green terminal panel"
+    },
+    {
+      "id": "up-next",
+      "kind": "text",
+      "pixelBox": {
+        "x": 213,
+        "y": 760,
+        "w": 54,
+        "h": 15
+      },
+      "note": "Selected day label"
+    },
+    {
+      "id": "next-number",
+      "kind": "text",
+      "pixelBox": {
+        "x": 211,
+        "y": 783,
+        "w": 115,
+        "h": 28
+      },
+      "note": "Selected day number"
+    },
+    {
+      "id": "door-location",
+      "kind": "text",
+      "pixelBox": {
+        "x": 213,
+        "y": 818,
+        "w": 140,
+        "h": 16
+      },
+      "note": "Location by the mailbox"
+    },
+    {
+      "id": "countdown-label",
+      "kind": "text",
+      "pixelBox": {
+        "x": 464,
+        "y": 760,
+        "w": 165,
+        "h": 15
+      },
+      "note": "Contributions start in"
+    },
+    {
+      "id": "countdown",
+      "kind": "text",
+      "pixelBox": {
+        "x": 464,
+        "y": 783,
+        "w": 141,
+        "h": 30
+      },
+      "note": "Time to open"
+    },
+    {
+      "id": "open-time",
+      "kind": "text",
+      "pixelBox": {
+        "x": 465,
+        "y": 818,
+        "w": 177,
+        "h": 16
+      },
+      "note": "UTC opening time"
+    },
+    {
+      "id": "raised-label",
+      "kind": "text",
+      "pixelBox": {
+        "x": 798,
+        "y": 759,
+        "w": 57,
+        "h": 15
+      },
+      "note": "Raised amount field label"
+    },
+    {
+      "id": "amount",
+      "kind": "text",
+      "pixelBox": {
+        "x": 946,
+        "y": 759,
+        "w": 118,
+        "h": 16
+      },
+      "note": "Current IMD amount"
+    },
+    {
+      "id": "view-door",
+      "kind": "control",
+      "pixelBox": {
+        "x": 801,
+        "y": 787,
+        "w": 262,
+        "h": 45
+      },
+      "note": "View Door 1"
+    },
+    {
+      "id": "project-notice",
+      "kind": "text",
+      "pixelBox": {
+        "x": 33,
+        "y": 878,
+        "w": 282,
+        "h": 16
+      },
+      "note": "Experimental software notice"
+    },
+    {
+      "id": "clock",
+      "kind": "text",
+      "pixelBox": {
+        "x": 1078,
+        "y": 878,
+        "w": 170,
+        "h": 16
+      },
+      "note": "Current UTC time"
+    },
+    {
+      "id": "navigation",
+      "kind": "chrome",
+      "pixelBox": {
+        "x": 34,
+        "y": 14,
+        "w": 1212,
+        "h": 45
+      },
+      "note": "Horizontal navigation on solid black",
+      "container": true
+    },
+    {
+      "id": "station-frame",
+      "kind": "chrome",
+      "pixelBox": {
+        "x": 190,
+        "y": 81,
+        "w": 900,
+        "h": 770
+      },
+      "note": "Thin continuous steel frame around the display",
+      "container": true
+    },
+    {
+      "id": "footer-rule",
+      "kind": "chrome",
+      "pixelBox": {
+        "x": 34,
+        "y": 870,
+        "w": 1212,
+        "h": 25
+      },
+      "note": "Single line and metadata at the page foot",
+      "container": true
+    }
+  ],
+  "allowUncovered": true
+}

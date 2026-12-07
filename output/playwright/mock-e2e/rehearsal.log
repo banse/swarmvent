@@ -1,0 +1,25 @@
+
+> swarmvent-calendar@1.0.0 rehearse
+> node scripts/rehearse.mjs --artifacts .cache/swarmvent-contract/8b18461f486bfd9b14ee95fcfbf95ccd6a668e62/out
+
+PASS deployed canonical SwarmventCalendar and local token, Intake and batch reader at block 4
+PASS receipt-based and address-only activation agree, with a verified read-only launch check
+PASS 24 pre-Advent doors browsed without requesting a wallet, with the first RPC unavailable
+PASS the public About view explains that paid words can be skipped for later orders while being made, after failure or after delivery
+PASS a declined wallet request releases the current door form after navigating away
+PASS a reviewed partial payment becomes the order after another wallet funds first (280861 gas estimated for the ordinary path, 1041290 used to order)
+PASS the canonical Intake callback updates the open popup, and the signed free mint survives a reload and confirms once
+PASS a reopened door hides its retained old URI, closes free minting, then shows the replacement edition and allows an eligible mint
+PASS a delivered-door skip preserves the displayed art and all three existing NFTs; its later reopened order uses only the selected word
+PASS transferred NFTs follow their holder while the original payer reclaims the exact underfunded amount
+PASS refused words warn before payment, skipped words stay on the original NFT and are omitted from later purchased orders
+PASS unanswered completed requests retry immediately, stalled requests retry exactly at 48 hours, and an earlier winner recovers media from its own Intake receipt
+PASS the film starts quietly, plays with sound on the first native click, and respects a later mute
+PASS an owner skip during an outstanding order preserves its submitted body and NFTs; a new wallet buys the filtered retry, and only the matching refusal warns
+PASS an unrelated API receipt never displays another job’s film; the onchain owner poster and film repair the finale and play full-size
+PASS owner media replaces a cached film, delivers a FAILED door and a retryable ORDERED door, and keeps precedence over a later callback
+PASS a price above the 0.50 IMD funding budget blocks the closing payment before signing and recovers when the price returns
+PASS a public archive visitor can browse all dates, decoded gallery previews and past editions after the mint cutoff
+PASS the matching wallet can review and clear a missing receipt without losing its place when another wallet appears
+PASS an actual December 2 midday deployment identifies missed dates and the shortened collecting window
+PASS all site, wallet and media requests stayed on loopback and project deployment settings stayed byte-identical

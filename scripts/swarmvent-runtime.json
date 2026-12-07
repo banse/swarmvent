@@ -1,0 +1,45 @@
+{
+  "source": {
+    "repository": "https://github.com/identity-md-launches/launch-3549-src-swarmventcalendar-sol",
+    "jobId": "bf8fcd2c-1bf9-4fe0-82e0-08abafaaadc6",
+    "commit": "8b18461f486bfd9b14ee95fcfbf95ccd6a668e62"
+  },
+  "abiHash": "0xdca67cf7cb383e0b37d08235af78d2eed4f9f09fb4991b79ce883281cc7cd930",
+  "compiler": "0.8.26+commit.8a97fa7a",
+  "byteLength": 22561,
+  "templateHash": "0x0f145fc32fde48dc48c1f369c3b92731937d57118ac8efd8178c50e1c3541a54",
+  "immutableOffsets": [
+    [
+      1170,
+      2816,
+      4833,
+      9919,
+      12423
+    ],
+    [
+      1664,
+      2904,
+      3687,
+      4385,
+      4921,
+      10008,
+      12337,
+      12376,
+      12660,
+      13335
+    ],
+    [
+      1983,
+      2862,
+      4288,
+      4879,
+      9957,
+      11845,
+      11973,
+      12046,
+      12295,
+      12525,
+      12703
+    ]
+  ]
+}

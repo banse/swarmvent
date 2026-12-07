@@ -1,0 +1,538 @@
+{
+  "illustration": "winter-workshop.png",
+  "calendarArtwork": "calendar-house.png",
+  "width": 1536,
+  "height": 1024,
+  "coordinates": "All positions use original pixels from top left. The leafBox and panelBox give left, top, right, bottom. The x and y coordinates center the date on the upper wood panel. Rows run top to bottom and columns left to right.",
+  "hinge": "left",
+  "shutters": [
+    {
+      "day": 1,
+      "row": 3,
+      "column": 1,
+      "level": "Ground floor",
+      "x": 246,
+      "y": 791,
+      "leafBox": [
+        193,
+        735,
+        297,
+        918
+      ],
+      "panelBox": [
+        211,
+        754,
+        278,
+        832
+      ],
+      "paint": "spruce",
+      "ink": "#fff1d0"
+    },
+    {
+      "day": 2,
+      "row": 2,
+      "column": 7,
+      "level": "Middle storey",
+      "x": 1169,
+      "y": 545,
+      "leafBox": [
+        1115,
+        489,
+        1221,
+        661
+      ],
+      "panelBox": [
+        1134,
+        507,
+        1202,
+        581
+      ],
+      "paint": "parchment",
+      "ink": "#251a15"
+    },
+    {
+      "day": 3,
+      "row": 1,
+      "column": 2,
+      "level": "Upper storey",
+      "x": 383,
+      "y": 286,
+      "leafBox": [
+        330,
+        227,
+        434,
+        412
+      ],
+      "panelBox": [
+        348,
+        246,
+        418,
+        327
+      ],
+      "paint": "spruce",
+      "ink": "#fff1d0"
+    },
+    {
+      "day": 4,
+      "row": 2,
+      "column": 3,
+      "level": "Middle storey",
+      "x": 559,
+      "y": 545,
+      "leafBox": [
+        504,
+        489,
+        611,
+        661
+      ],
+      "panelBox": [
+        524,
+        507,
+        593,
+        581
+      ],
+      "paint": "spruce",
+      "ink": "#fff1d0"
+    },
+    {
+      "day": 5,
+      "row": 1,
+      "column": 6,
+      "level": "Upper storey",
+      "x": 997,
+      "y": 286,
+      "leafBox": [
+        945,
+        227,
+        1048,
+        412
+      ],
+      "panelBox": [
+        962,
+        246,
+        1031,
+        327
+      ],
+      "paint": "parchment",
+      "ink": "#251a15"
+    },
+    {
+      "day": 6,
+      "row": 2,
+      "column": 5,
+      "level": "Middle storey",
+      "x": 862,
+      "y": 545,
+      "leafBox": [
+        810,
+        489,
+        914,
+        661
+      ],
+      "panelBox": [
+        827,
+        507,
+        896,
+        581
+      ],
+      "paint": "oxblood",
+      "ink": "#fff1d0"
+    },
+    {
+      "day": 7,
+      "row": 3,
+      "column": 8,
+      "level": "Ground floor",
+      "x": 1304,
+      "y": 791,
+      "leafBox": [
+        1251,
+        735,
+        1357,
+        918
+      ],
+      "panelBox": [
+        1269,
+        754,
+        1337,
+        832
+      ],
+      "paint": "parchment",
+      "ink": "#251a15"
+    },
+    {
+      "day": 8,
+      "row": 1,
+      "column": 4,
+      "level": "Upper storey",
+      "x": 694,
+      "y": 286,
+      "leafBox": [
+        642,
+        227,
+        745,
+        412
+      ],
+      "panelBox": [
+        659,
+        246,
+        728,
+        327
+      ],
+      "paint": "oxblood",
+      "ink": "#fff1d0"
+    },
+    {
+      "day": 9,
+      "row": 3,
+      "column": 4,
+      "level": "Ground floor",
+      "x": 694,
+      "y": 791,
+      "leafBox": [
+        642,
+        735,
+        745,
+        918
+      ],
+      "panelBox": [
+        659,
+        754,
+        728,
+        832
+      ],
+      "paint": "spruce",
+      "ink": "#fff1d0"
+    },
+    {
+      "day": 10,
+      "row": 2,
+      "column": 1,
+      "level": "Middle storey",
+      "x": 246,
+      "y": 545,
+      "leafBox": [
+        193,
+        489,
+        297,
+        661
+      ],
+      "panelBox": [
+        211,
+        507,
+        278,
+        581
+      ],
+      "paint": "parchment",
+      "ink": "#251a15"
+    },
+    {
+      "day": 11,
+      "row": 1,
+      "column": 8,
+      "level": "Upper storey",
+      "x": 1304,
+      "y": 286,
+      "leafBox": [
+        1251,
+        227,
+        1357,
+        412
+      ],
+      "panelBox": [
+        1269,
+        246,
+        1337,
+        327
+      ],
+      "paint": "spruce",
+      "ink": "#fff1d0"
+    },
+    {
+      "day": 12,
+      "row": 3,
+      "column": 2,
+      "level": "Ground floor",
+      "x": 383,
+      "y": 791,
+      "leafBox": [
+        330,
+        735,
+        434,
+        918
+      ],
+      "panelBox": [
+        348,
+        754,
+        418,
+        832
+      ],
+      "paint": "parchment",
+      "ink": "#251a15"
+    },
+    {
+      "day": 13,
+      "row": 2,
+      "column": 6,
+      "level": "Middle storey",
+      "x": 997,
+      "y": 545,
+      "leafBox": [
+        945,
+        489,
+        1048,
+        661
+      ],
+      "panelBox": [
+        962,
+        507,
+        1031,
+        581
+      ],
+      "paint": "spruce",
+      "ink": "#fff1d0"
+    },
+    {
+      "day": 14,
+      "row": 1,
+      "column": 5,
+      "level": "Upper storey",
+      "x": 862,
+      "y": 286,
+      "leafBox": [
+        810,
+        227,
+        914,
+        412
+      ],
+      "panelBox": [
+        827,
+        246,
+        896,
+        327
+      ],
+      "paint": "spruce",
+      "ink": "#fff1d0"
+    },
+    {
+      "day": 15,
+      "row": 3,
+      "column": 7,
+      "level": "Ground floor",
+      "x": 1169,
+      "y": 791,
+      "leafBox": [
+        1115,
+        735,
+        1221,
+        918
+      ],
+      "panelBox": [
+        1134,
+        754,
+        1202,
+        832
+      ],
+      "paint": "spruce",
+      "ink": "#fff1d0"
+    },
+    {
+      "day": 16,
+      "row": 2,
+      "column": 4,
+      "level": "Middle storey",
+      "x": 694,
+      "y": 545,
+      "leafBox": [
+        642,
+        489,
+        745,
+        661
+      ],
+      "panelBox": [
+        659,
+        507,
+        728,
+        581
+      ],
+      "paint": "parchment",
+      "ink": "#251a15"
+    },
+    {
+      "day": 17,
+      "row": 1,
+      "column": 1,
+      "level": "Upper storey",
+      "x": 246,
+      "y": 286,
+      "leafBox": [
+        193,
+        227,
+        297,
+        412
+      ],
+      "panelBox": [
+        211,
+        246,
+        278,
+        327
+      ],
+      "paint": "oxblood",
+      "ink": "#fff1d0"
+    },
+    {
+      "day": 18,
+      "row": 3,
+      "column": 5,
+      "level": "Ground floor",
+      "x": 862,
+      "y": 791,
+      "leafBox": [
+        810,
+        735,
+        914,
+        918
+      ],
+      "panelBox": [
+        827,
+        754,
+        896,
+        832
+      ],
+      "paint": "parchment",
+      "ink": "#251a15"
+    },
+    {
+      "day": 19,
+      "row": 1,
+      "column": 7,
+      "level": "Upper storey",
+      "x": 1169,
+      "y": 286,
+      "leafBox": [
+        1115,
+        227,
+        1221,
+        412
+      ],
+      "panelBox": [
+        1134,
+        246,
+        1202,
+        327
+      ],
+      "paint": "oxblood",
+      "ink": "#fff1d0"
+    },
+    {
+      "day": 20,
+      "row": 3,
+      "column": 3,
+      "level": "Ground floor",
+      "x": 559,
+      "y": 791,
+      "leafBox": [
+        504,
+        735,
+        611,
+        918
+      ],
+      "panelBox": [
+        524,
+        754,
+        593,
+        832
+      ],
+      "paint": "oxblood",
+      "ink": "#fff1d0"
+    },
+    {
+      "day": 21,
+      "row": 1,
+      "column": 3,
+      "level": "Upper storey",
+      "x": 559,
+      "y": 286,
+      "leafBox": [
+        504,
+        227,
+        611,
+        412
+      ],
+      "panelBox": [
+        524,
+        246,
+        593,
+        327
+      ],
+      "paint": "parchment",
+      "ink": "#251a15"
+    },
+    {
+      "day": 22,
+      "row": 2,
+      "column": 8,
+      "level": "Middle storey",
+      "x": 1304,
+      "y": 545,
+      "leafBox": [
+        1251,
+        489,
+        1357,
+        661
+      ],
+      "panelBox": [
+        1269,
+        507,
+        1337,
+        581
+      ],
+      "paint": "oxblood",
+      "ink": "#fff1d0"
+    },
+    {
+      "day": 23,
+      "row": 2,
+      "column": 2,
+      "level": "Middle storey",
+      "x": 383,
+      "y": 545,
+      "leafBox": [
+        330,
+        489,
+        434,
+        661
+      ],
+      "panelBox": [
+        348,
+        507,
+        418,
+        581
+      ],
+      "paint": "oxblood",
+      "ink": "#fff1d0"
+    },
+    {
+      "day": 24,
+      "row": 3,
+      "column": 6,
+      "level": "Ground floor",
+      "x": 997,
+      "y": 791,
+      "leafBox": [
+        945,
+        735,
+        1048,
+        918
+      ],
+      "panelBox": [
+        962,
+        754,
+        1031,
+        832
+      ],
+      "paint": "oxblood",
+      "ink": "#fff1d0"
+    }
+  ]
+}

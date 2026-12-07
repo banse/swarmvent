@@ -1,0 +1,14 @@
+{
+  "canvas": [1536, 1024],
+  "coordinates": "Original image pixels from the top left. Rectangles use x, y, width, height.",
+  "doorSize": 170,
+  "columnLefts": [187, 385, 583, 781, 979, 1177],
+  "rowTops": [214, 391, 568, 745],
+  "days": [[17, 3, 21, 8, 14, 5], [19, 11, 10, 23, 4, 16], [6, 13, 2, 22, 12, 20], [1, 9, 18, 24, 15, 7]],
+  "opened": {
+    "day": 1,
+    "frame": [187, 745, 170, 170],
+    "artwork": [205, 750, 134, 134],
+    "plaque": [241, 884, 62, 30]
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "checkedAt": "2026-11-30T23:16:28.502Z",
+  "address": "0xa6c835F3791BeA91820267155E1291b752128376",
+  "primarySimulatedHttpStatus": 503,
+  "primaryRequests": 1,
+  "fallback": "https://ethereum.public.blockpi.network/v1/rpc/public",
+  "successfulFallbackRequests": 13,
+  "methods": [
+    "eth_chainId",
+    "eth_getBlockByNumber",
+    "eth_getCode",
+    "eth_call"
+  ],
+  "doors": 24,
+  "pageErrors": []
+}

@@ -1,0 +1,74 @@
+/* This sheet and the dialog controller use the same media query on the link. */
+:root {
+  --navigation-height: clamp(46px, 5.6svh, 60px);
+  --nameplate-height: clamp(62px, 6.8svh, 76px);
+  --scene-height: max(220px, calc(100svh - var(--navigation-height) - var(--nameplate-height) - 46px));
+}
+.site-header { height: var(--navigation-height); }
+.review-station {
+  container-type: inline-size;
+  width: min(calc(100% - var(--edge) - var(--edge)), calc(var(--scene-height) * 1.5 + 12px));
+  margin-inline: auto;
+}
+.review-station .nameplate { min-height: var(--nameplate-height); padding-block: 4px; }
+.review-station .introduction h1 { font-size: clamp(29px, 2.4vw, 40px); line-height: 1.04; }
+.calendar-layout { display: block; }
+.door-rail { display: contents; }
+#rail-rest { display: none; }
+html:has(#door-detail:modal) { overflow: hidden; }
+
+#door-detail:modal {
+  position: fixed; inset: 0; display: flex; flex-direction: column; gap: 3px;
+  width: min(52rem, calc(100% - 32px), max(34rem, calc(140svh - 144px)));
+  max-width: none; max-height: calc(100dvh - 32px); margin: auto; padding: 4px;
+  overflow: hidden; color: var(--white); background: var(--steel); border: 2px solid #333830;
+  box-shadow: inset 1px 1px #f1f1e9, inset -1px -1px #65685f, 0 14px 44px rgb(0 0 0 / 50%);
+}
+#door-detail:modal:has(#print[hidden]),
+#door-detail:modal:has(#selected-record[hidden]) { width: min(29rem, calc(100% - 32px)); }
+#door-detail::backdrop { background: rgb(0 0 0 / 64%); }
+#door-detail .reader-head {
+  flex: none; align-items: center; min-height: 64px; padding: 9px 12px;
+  color: var(--ink); background: var(--metal); border: 1px solid var(--ink);
+}
+#door-detail .reader-head h2 { color: var(--ink); font-size: clamp(25px, 2.3vw, 35px); }
+#door-detail .reader-head p { color: #384036; }
+#door-detail .close-detail {
+  width: 44px; height: 44px; flex-basis: 44px;
+  color: #20261e; background: var(--metal); border-color: #73786d;
+}
+#door-detail .close-detail:hover { background: #f4f5ef; }
+#door-detail .close-detail:focus-visible { outline-color: #374d39; }
+#door-detail #selected-record, #door-detail #date-list {
+  min-height: 0; overflow: auto; overscroll-behavior: contain; padding: clamp(12px, 1.3vw, 20px);
+  color: #d9e4d7; background: var(--screen); border: 1px solid #373e35;
+  scrollbar-color: #5e7661 var(--screen);
+}
+#door-detail .selected-record[data-kind="delivered"] {
+  grid-template-columns: minmax(0, 1fr) minmax(182px, .48fr); align-items: start; gap: 18px;
+}
+#door-detail #print { max-width: none; }
+#door-detail .record-meta { align-self: start; }
+#door-detail .record-state strong { font-size: clamp(16px, 1.2vw, 20px); }
+#door-detail #date-list { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+
+@container (max-width: 650px) {
+  .nameplate {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "title list" "season list"; gap: 1px 10px;
+  }
+  .nameplate .introduction { grid-area: title; }
+  .nameplate .introduction h1 { font-size: clamp(21px, 5cqw, 29px); }
+  .nameplate .introduction p { display: none; }
+  .nameplate .season-stamp { grid-area: season; display: flex; gap: 8px; text-align: left; align-items: baseline; }
+  .nameplate .season-stamp b, .nameplate .season-stamp span { font-size: .65rem; }
+  .nameplate .list-key { grid-area: list; min-height: 36px; }
+}
+
+@media (max-height: 560px) {
+  :root { --navigation-height: 40px; --nameplate-height: 50px; --scene-height: max(150px, calc(100svh - 124px)); }
+  .review-station .nameplate { padding-block: 2px; }
+  .review-station .introduction h1 { font-size: 26px; }
+  #door-detail:modal { max-height: calc(100dvh - 16px); }
+  #door-detail .reader-head { min-height: 52px; padding-block: 4px; }
+}

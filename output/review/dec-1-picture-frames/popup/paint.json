@@ -1,0 +1,8 @@
+{
+  "rows": [
+    ["spruce", "cream", "cranberry", "spruce", "spruce", "cream"],
+    ["cranberry", "spruce", "cream", "cream", "cranberry", "cream"],
+    ["cream", "cranberry", "cranberry", "spruce", "cranberry", "spruce"],
+    ["open", "cranberry", "spruce", "cream", "spruce", "cranberry"]
+  ]
+}

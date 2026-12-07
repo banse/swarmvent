@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#080c09">
+  <title>December 1 · Swarmvent design review</title>
+  <style>
+    @font-face { font-family: Plex; src: url("../../../web/assets/plex-regular.ttf"); font-display: swap; }
+    * { box-sizing: border-box; }
+    :root { color-scheme: dark; font: 14px/1.4 Plex, monospace; background: #070a08; color: #e2e8de; }
+    body { margin: 0; min-height: 100vh; }
+    header { padding: 14px clamp(14px, 3vw, 40px); border-bottom: 1px solid #364039; }
+    .tools { margin: auto; max-width: 1280px; display: flex; gap: 14px 28px; align-items: center; flex-wrap: wrap; }
+    h1 { font-size: 1rem; margin: 0 auto 0 0; font-weight: 400; }
+    .choices { display: inline-flex; border: 1px solid #788279; }
+    button, a { font: inherit; }
+    .choices button, .close { border: 0; min-height: 40px; padding: 7px 14px; cursor: pointer; color: #d8e0d9; background: #0a0e0b; }
+    .choices button + button { border-left: 1px solid #788279; }
+    .choices button[aria-pressed="true"] { background: #c2d2bd; color: #101710; }
+    .tools a { color: #bce1c0; text-underline-offset: 4px; }
+    :is(button, a):focus-visible { outline: 3px solid #ffdc83; outline-offset: 2px; }
+    main { background: #000; }
+    figure { position: relative; max-width: 1280px; margin: 0 auto; }
+    figure img { display: block; width: 100%; height: auto; }
+    .spot { position: absolute; padding: 0; border: 0; cursor: pointer; background: transparent; touch-action: manipulation; }
+    .door { left: 24.01%; top: 53.13%; width: 15.72%; height: 23.96%; }
+    [data-version="original"] .door { left: 24.32%; top: 64.50%; width: 4.65%; height: 11.64%; }
+    .view { left: 62.71%; top: 87.52%; width: 20.33%; height: 4.89%; }
+    dialog { width: min(600px, calc(100vw - 48px)); max-height: 93dvh; overflow: auto; margin: auto; padding: 0; color: #e9efe7; background: #0a100c; border: 2px solid #a8aea4; }
+    dialog::backdrop { background: rgb(0 0 0 / .76); }
+    .art-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; border-bottom: 1px solid #4c6750; padding: 10px 14px; }
+    .art-head h2 { font: 1.1rem/1.4 Plex, monospace; margin: 0; }
+    .art-head p { font-size: .8rem; margin: 2px 0 0; color: #a6c4a9; }
+    .close { border: 1px solid #86a78b; color: #c7e5c9; }
+    dialog img { display: block; width: 100%; height: auto; }
+    @media (max-width: 639px) {
+      header { padding: 10px 12px; }
+      .tools { gap: 8px 14px; }
+      h1 { width: 100%; }
+      .choices button { padding: 6px 10px; }
+      .tools a { font-size: .85rem; }
+      figure { max-width: 390px; }
+      .door { left: 15.41%; top: 34.70%; width: 20.92%; height: 10.38%; }
+      [data-version="original"] .door { left: 15.83%; top: 39.61%; width: 6.2%; height: 5.04%; }
+      .view { left: 7.95%; top: 81.55%; width: 84.1%; height: 5.92%; }
+      dialog { width: 100%; max-width: 100%; min-height: 100dvh; max-height: 100dvh; border: 0; margin: 0; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="tools">
+      <h1>Swarmvent · December 1 design review</h1>
+      <div class="choices" role="group" aria-label="House version">
+        <button type="button" data-choice="original" aria-pressed="false">Original doors</button>
+        <button type="button" data-choice="framed" aria-pressed="true">Framed doors</button>
+      </div>
+      <a href="./house.png">Full-size framed house</a>
+    </div>
+  </header>
+  <main>
+    <figure data-version="framed">
+      <picture>
+        <source media="(max-width: 639px)" srcset="./phone.png">
+        <img src="./desktop.png" alt="December 1. Door 01 beside Pepe and his dog frames the complete Advent painting. The 23 other wooden doors are closed.">
+      </picture>
+      <button type="button" class="spot door" aria-label="Open Door 01 artwork" aria-haspopup="dialog"></button>
+      <button type="button" class="spot view" aria-label="View artwork" aria-haspopup="dialog"></button>
+    </figure>
+  </main>
+  <dialog aria-labelledby="art-title">
+    <div class="art-head">
+      <div><h2 id="art-title">Door 01 · Advent illustration</h2><p>Delivered 01 Dec 2026 · 16:00 UTC</p></div>
+      <form method="dialog"><button class="close" autofocus>Close</button></form>
+    </div>
+    <img src="../../../web/assets/door-01-artwork.png" width="1254" height="1254" alt="Pepe in a red Advent hat holds a candy-cane sword beside a snowy village and a golden black hole.">
+  </dialog>
+  <script>
+    const figure = document.querySelector('figure');
+    const picture = figure.querySelector('img');
+    const phone = figure.querySelector('source');
+    const dialog = document.querySelector('dialog');
+    const versions = {
+      framed: {
+        phone: './phone.png', desktop: './desktop.png',
+        alt: picture.alt
+      },
+      original: {
+        phone: '../../playwright/day-1-phone.png', desktop: '../../playwright/day-1-desktop.png',
+        alt: 'Original December 1 house. Door 01 near the mailbox reveals a small Advent painting behind its green shutter.'
+      }
+    };
+    for (const button of document.querySelectorAll('[data-choice]')) {
+      button.addEventListener('click', () => {
+        const key = button.dataset.choice;
+        const version = versions[key];
+        figure.dataset.version = key;
+        phone.srcset = version.phone;
+        picture.src = version.desktop;
+        picture.alt = version.alt;
+        for (const choice of document.querySelectorAll('[data-choice]')) {
+          choice.setAttribute('aria-pressed', String(choice === button));
+        }
+      });
+    }
+    for (const button of figure.querySelectorAll('button')) {
+      button.addEventListener('click', () => dialog.showModal());
+    }
+    dialog.addEventListener('click', event => {
+      const box = dialog.getBoundingClientRect();
+      if (event.target === dialog && (event.clientX < box.left || event.clientX > box.right ||
+          event.clientY < box.top || event.clientY > box.bottom)) dialog.close();
+    });
+  </script>
+</body>
+</html>

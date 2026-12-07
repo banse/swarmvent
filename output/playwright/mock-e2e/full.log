@@ -1,0 +1,43 @@
+
+> swarmvent-calendar@1.0.0 test:mock
+> node --test --test-concurrency=1 test/rehearsal/mock-*.test.mjs
+
+✔ a phone contributes a word, opens its artwork and reconnects to the minted souvenirs (33266.337542ms)
+ℹ WebKit 27.2, iPhone 13 touch profile. Door 1 local payment 0x19db06a2c6689ba6b514bac2f92e73b1a3ef967228f507ccd71de0ac5c0cbba3, delivery request 0x0f0430824d38ab1a97024edd4117ea2abca429194dd36e7c0cc708780fad1643, mint 0x081f2690b98c6c2d85901c886c760130ad1a5d1b669058897441c693de05ccc9
+Door 1 confirmed its paid word, delivery and free mint.
+Door 2 confirmed its paid word, delivery and free mint.
+Door 3 confirmed its paid word, delivery and free mint.
+Door 4 confirmed its paid word, delivery and free mint.
+Door 5 confirmed its paid word, delivery and free mint.
+Door 6 played 8 displayed frames at 1080×1080.
+Door 6 confirmed its paid word, delivery and free mint.
+Door 7 confirmed its paid word, delivery and free mint.
+Door 8 confirmed its paid word, delivery and free mint.
+Door 9 confirmed its paid word, delivery and free mint.
+Door 10 confirmed its paid word, delivery and free mint.
+Door 11 confirmed its paid word, delivery and free mint.
+Door 12 retained its 0.20 IMD contribution below the goal.
+Door 13 confirmed its paid word, delivery and free mint.
+Door 14 confirmed its paid word, delivery and free mint.
+Door 15 confirmed its paid word, delivery and free mint.
+Door 16 confirmed its paid word, delivery and free mint.
+Door 17 confirmed its paid word, delivery and free mint.
+Door 18 confirmed its paid word, delivery and free mint.
+Door 19 confirmed its paid word, delivery and free mint.
+Door 20 confirmed its paid word, delivery and free mint.
+Door 21 confirmed its paid word, delivery and free mint.
+Door 22 confirmed its paid word, delivery and free mint.
+Door 23 confirmed its paid word, delivery and free mint.
+Door 24 played 9 displayed frames at 1080×1080.
+Door 24 confirmed its paid word, delivery and free mint.
+Verified 24 paid words, 23 deliveries, 21 illustrations, 2 played films, 23 free mints, 1 refund and the ownership of all 47 NFTs across three wallets in 79.2 s.
+✔ all 24 Advent dates from a fresh eve to the public archive (79291.052792ms)
+✔ a normal browser pays, receives, mints and reopens on the local calendar with a real deployment in its source folder (11260.908917ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 126302.350833

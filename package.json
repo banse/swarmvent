@@ -1,0 +1,24 @@
+{
+  "name": "swarmvent-calendar",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The Swarmvent Advent calendar",
+  "scripts": {
+    "start": "python3 -m http.server 4173 --bind 127.0.0.1 --directory web",
+    "dev": "npm start",
+    "mock": "node scripts/mock-server.mjs",
+    "check:live": "node scripts/check-live.mjs",
+    "check:fork": "node scripts/check-fork.mjs",
+    "build": "node scripts/prepare-web.mjs",
+    "activate": "node scripts/activate.mjs",
+    "rehearse": "node scripts/rehearse.mjs",
+    "test:mock": "node --test --test-concurrency=1 test/rehearsal/mock-*.test.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "ethers": "6.17.0"
+  },
+  "devDependencies": {
+    "playwright-core": "1.65.0"
+  }
+}

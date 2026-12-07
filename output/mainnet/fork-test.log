@@ -1,0 +1,15 @@
+
+> swarmvent-calendar@1.0.0 check:fork
+> node scripts/check-fork.mjs
+
+Fork of chain 1 at block 26531275 (0xe3244a705d397c6f7da79f5e7265d643f30839c6b9c7375b7a3f5f07f9d71dc9), calendar 0xa6c835F3791BeA91820267155E1291b752128376
+Compiling 48 files with Solc 0.8.26
+Solc 0.8.26 finished in 1.59s
+Compiler run successful!
+
+Ran 2 tests for test/DeployedCalendar.t.sol:DeployedCalendarTest
+[PASS] testContributorsMintAndOrderFromIntake() (gas: 678383)
+[PASS] testUnfundedDoorRefundsIMDAndKeepsSouvenir() (gas: 295910)
+Suite result: ok. 2 passed; 0 failed; 0 skipped; finished in 7.48s (5.56s CPU time)
+
+Ran 1 test suite in 7.85s (7.48s CPU time): 2 tests passed, 0 failed, 0 skipped (2 total tests)

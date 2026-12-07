@@ -1,0 +1,41 @@
+{
+  "title": "Advent facade of the Little Computer Pepes house",
+  "kind": "Swarmvent original Advent exterior, derived from Little Computer Pepes house geometry",
+  "method": "ImageGen reference edit",
+  "credit": "Original Swarmvent exterior illustration. Architectural reference from Little Computer Pepes. Pepe is a character by Matt Furie.",
+  "basePlate": {
+    "file": "winter-workshop.png",
+    "sizePx": [
+      1536,
+      1024
+    ],
+    "sha256": "670346d1efdeb8b6c8c147f7b236ee25b577ec29a170820472bf86c2df5f5805"
+  },
+  "reference": {
+    "sourceUrl": "https://imd.vibingco.de/pepe/",
+    "use": "Reference for the roofline, oculus, chimney, three storeys, moon and mailbox. The visible exterior and outdoor figures are newly illustrated.",
+    "originalFrameSha256": "32ef17a997b9a3ecdf725e2f829bbb3c457c903826170421c86e39c352e65bb0",
+    "localSource": "/Users/banse/codex/swarmlab/imd/lcp",
+    "localProjectRecord": "/Library/Vibes/aidude/ideas/seat-house-life-sim.md",
+    "sourceArtNotice": "/Users/banse/codex/swarmlab/imd/lcp/assets/imd/NOTICE.md",
+    "originalRendererFilesSha256": {
+      "src/themes/imd.js": "73814fe3e08f9558b86c90510dc3d4ba2f9814e7399caa1b0f52a5e67b19a593",
+      "src/themes/imd-layout.js": "0d0049f9b5cd3a0deea5ba1b40dbaddcb0cb5d236d7ed9a5a8af70ec2776d222",
+      "src/world.js": "689e47c4624dce67a60ad2deebf7ee52744ff3af2fbd5644fba1c3ceaaa61e95",
+      "style.css": "60011b57a70a99f472bed413bc1c34bf740e9e3e2f69f004ece8ebac79b6ac9c",
+      "assets/imd/pepe.webp": "d74d55a32f98b4f1ee7b445d8eb8af574e367ea478c5404117c961b2ab73be88",
+      "assets/imd/dog.webp": "2bb4b17453dd79683cc482a179b32d3b7604575255d5bde266042b6c1db79eba"
+    }
+  },
+  "promptPurpose": "Current reproduction brief for the illustrated exterior.",
+  "originalGeneration": {
+    "sessionId": "01a229c5-c12f-7882-9c54-98b70a35f4b6",
+    "callId": "call_82d596749ce24db0884f9b9cd2533d40",
+    "promptSha256": "acb7760d272bdd816a3585427234c6a6c6d3951c9b09ce73d1e6109b4e88f2da"
+  },
+  "prompt": "Edit the referenced Little Computer Pepes house into a luminous collectible Advent calendar illustration, looking squarely at the opposite fully enclosed EXTERIOR at night. Landscape 3:2 orthographic screenprint, full building in frame taking 90% of width. Keep its broad shallow single triangular gable with little opaque central circular attic medallion, chimney just right of center, three broad floor courses, small left-side mailbox, moon. The new facade has precisely 24 real human-height closed wooden entrance doors, laid out eight per storey across three floors. Each row is FOUR pairs, two distinct single-door leaves per pair: two + two + two + two. Four equal facade bays of two doors, repeating on all three floors. All 24 get their own brass knob on one side, left butt hinges, closed raised-panel timber leaf, door jamb and small threshold. Findably even spacing. Make every upper door panel a single uninterrupted modestly textured area where the designer can later put a two-digit address. All leaves closed and opaque; no windows, glass, visible interior or rooms. Color the doors individually in varied rich oxblood, spruce, and parchment ivory, quiet brass highlights. Black-and-ivory engraved Nordic architectural print, precise hatching and carved tactile clapboard detailing, red Advent ribbons, evergreen swags, snowbanks and scattered warm colored lights along eaves. Let warm lights live on garlands, the protected door panels remain quietly colored. Intimate joyful midnight against near-black sky, a small red-hatted blue-jumper Pepe and tiny dog standing outdoors beside the left mailbox, away from doors. Readable architectural drawing and generous doors, no perspective distortion, no people behind doors, no railings covering the doors, no text, no numbers, no UI, no labels. The Advent facade is the art, edge-to-edge.",
+  "numberedPlate": "calendar-house.png",
+  "geometry": "door-map.json",
+  "websiteInterfaceReference": "https://imd.fun/",
+  "note": "The evening review looks at the exterior. The complete wooden leaf is the control. Door dates are typeset separately from the illustration."
+}

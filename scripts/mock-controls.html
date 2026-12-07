@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Local test controls · Swarmvent Calendar</title>
+  <style>
+    @font-face { font-family: Plex; src: url(/assets/plex-regular.ttf) }
+    :root { color-scheme: dark; font: 16px/1.5 Plex, monospace; background: #080b09; color: #efefe9 }
+    body { max-width: 46rem; margin: auto; padding: 1.5rem }
+    a { color: #b6dca5 }
+    h1 { font-size: clamp(1.7rem, 5vw, 2.7rem); margin: 1.5rem 0 .4rem; line-height: 1.1 }
+    h2 { font-size: 1.05rem; margin: 0 0 .65rem }
+    p { margin: .4rem 0 1rem }
+    section { border-top: 1px solid #536057; padding: 1rem 0 }
+    fieldset { border: 0; margin: 0; padding: 0; min-width: 0 }
+    label { display: block; margin: .25rem 0 }
+    input, select, button { font: inherit; max-width: 100%; padding: .5rem; border: 1px solid #809280; background: #152018; color: inherit; border-radius: 0 }
+    input { width: 10rem }
+    button { cursor: pointer; margin: .25rem 0 }
+    button:disabled, select:disabled { opacity: .6; cursor: default }
+    :focus-visible { outline: 2px solid #facc78; outline-offset: 3px }
+    output { display: block; padding: .25rem 0; color: #c9dfa9 }
+    #session { color: #c9cfbe }
+  </style>
+  <script src="/mock/wallet.js"></script>
+</head>
+<body>
+  <a href="/">← Calendar</a>
+  <h1>Local test controls</h1>
+  <p id="session">Reading the local chain…</p>
+  <button id="refresh" type="button" disabled>Refresh state</button>
+  <fieldset id="controls" aria-label="Local chain controls" disabled>
+  <section>
+    <h2>Test wallet</h2>
+    <label for="account">Wallet for this tab</label>
+    <select id="account"></select>
+    <p>Each wallet starts with 10 test IMD. Return to the calendar and connect to add a word. A total of 0.50 IMD commissions the door.</p>
+  </section>
+  <section>
+    <h2>Intake delivery</h2>
+    <form id="order">
+      <label for="door">Ordered door</label>
+      <select id="door"></select>
+      <button value="deliver">Deliver artwork</button>
+      <button value="refuse">Refuse order</button>
+    </form>
+    <p>Delivery uses the sample Advent illustration. December 6 and 24 include the film.</p>
+    <form id="reopen">
+      <label for="delivered">Delivered door</label>
+      <select id="delivered"></select>
+      <button value="reopen">Reopen door as owner</button>
+    </form>
+  </section>
+  <section>
+    <h2>Chain clock</h2>
+    <form id="clock">
+      <label for="hours">Hours to advance</label>
+      <input id="hours" type="number" min="1" value="24" required>
+      <button>Advance time</button>
+    </form>
+  </section>
+  <section>
+    <h2>Order price</h2>
+    <form id="price">
+      <label for="imd">Test IMD per order or retry</label>
+      <input id="imd" inputmode="decimal" value="0.50" required>
+      <button>Set price</button>
+    </form>
+  </section>
+  </fieldset>
+  <output id="message" aria-live="polite"></output>
+  <a id="open" href="/">Open the calendar</a>
+  <script type="module">
+    const $ = id => document.getElementById(id);
+    let busy = false, ready = false;
+    function chooseDoors(id, doors, empty) {
+      const field = $(id), previous = field.value;
+      field.replaceChildren(...doors.map(d => new Option('Door ' + String(d.day).padStart(2, '0'), d.day)));
+      if (!doors.length) field.add(new Option(empty, ''));
+      else if (doors.some(d => String(d.day) === previous)) field.value = previous;
+      field.disabled = !doors.length;
+      for (const button of field.form.querySelectorAll('button')) button.disabled = !doors.length;
+    }
+    function paint(model) {
+      const utc = new Date(model.timestamp * 1000).toISOString().slice(0, 19).replace('T', ' ') + ' UTC';
+      $('session').textContent = utc + ' · Anvil ' + model.chainId + ' · ' + model.price + ' IMD per order';
+      $('account').replaceChildren(...model.accounts.map(a => new Option(a.name[0].toUpperCase() + a.name.slice(1) + ' · ' + a.balance + ' IMD', a.address)));
+      $('account').value = window.rehearsalWallet.selected;
+      chooseDoors('door',model.doors.filter(d => d.status === 'ordered'), 'No pending orders');
+      chooseDoors('delivered',model.doors.filter(d => d.status === 'delivered'), 'No delivered doors');
+      if (document.activeElement !== $('imd')) $('imd').value = model.price;
+      $('open').href = model.day ? '/#door/' + model.day : '/';
+    }
+    async function update(action) {
+      if (busy) return;
+      busy = true;
+      $('controls').disabled = true;
+      $('refresh').disabled = true;
+      if (action) $('message').textContent = 'Confirming on the local chain…';
+      try {
+        const response = await fetch(action ? '/mock/action' : '/mock/state', action ? {
+          method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(action)
+        } : {cache:'no-store'});
+        const data = await response.json();
+        if (!response.ok) throw Error(data.error);
+        paint(data);
+        ready = true;
+        if (action) $('message').textContent = 'Confirmed on the local chain.';
+      } catch (error) {
+        $('message').textContent = error.message || 'The local server could not be reached.';
+      } finally {
+        busy = false;
+        $('controls').disabled = !ready;
+        $('refresh').disabled = false;
+      }
+    }
+    $('account').onchange = () => {
+      window.rehearsalWallet.select($('account').value);
+      $('message').textContent = 'Selected ' + $('account').selectedOptions[0].textContent.split(' · ')[0] + ' for this tab.';
+    };
+    document.addEventListener('submit', event => {
+      event.preventDefault();
+      const id = event.target.id;
+      if (id === 'clock') update({action:'advance', hours:$('hours').valueAsNumber});
+      if (id === 'price') update({action:'price', imd:$('imd').value.trim()});
+      if (id === 'order') update({action:event.submitter.value, day:Number($('door').value)});
+      if (id === 'reopen') update({action:'reopen', day:Number($('delivered').value)});
+    });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) update(); });
+    window.addEventListener('focus', () => update());
+    $('refresh').onclick = () => update();
+    await update();
+  </script>
+</body>
+</html>
