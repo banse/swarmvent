@@ -141,12 +141,14 @@ export function createCalendar({ scenario = 'today', now = Date.now, storage } =
     const isVideo = day === 6 || day === 24;
     const minted = connected() && records.get('mint-' + day, false) === true;
     const reclaimed = !!personal && records.get('refund-' + day, false) === true;
+    const words = [...(seed.words || []), ...(payment ? [payment.word] : [])];
     return {
       day, status, opensAt, closesAt, deliveredAt, isVideo,
       raised: Number(raisedExact), raisedExact, remaining: Number(remainingExact), remainingExact,
       contributed: !!personal, amountPaid: Number(personal?.amount || 0),
       amountPaidExact: personal?.amount || '0', myWord: personal?.word || '',
-      words: [...(seed.words || []), ...(payment ? [payment.word] : [])],
+      words,
+      usedWords: status === 'funded' || status === 'delivered' ? words : null,
       minted, reclaimed, canRefund: !!personal && status === 'refundable' && !reclaimed,
       canMint: connected() && status === 'delivered' && at < closesAt && !minted,
       artwork: status === 'delivered' ? { ...seed.artwork } : null,

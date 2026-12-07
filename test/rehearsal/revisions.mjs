@@ -122,6 +122,8 @@ export async function rehearseReopen(visit, first) {
     await dialog.locator('.p-facts div').filter({ hasText: 'Paid words' }).locator('dd').innerText(),
     'pine, lantern'
   );
+  const usedWords = dialog.locator('.p-facts div').filter({ hasText: 'Words used' }).locator('dd');
+  assert.equal(await usedWords.innerText(), 'pine, lantern');
   assert.equal(await dialog.locator('[data-act="mint"]').isEnabled(), true);
   assert.equal(await dialog.locator('[data-act="approve-retry"],[data-act="retry"]').count(), 0);
   await (await calendar.reopenDoor(1)).wait();
@@ -146,6 +148,7 @@ export async function rehearseReopen(visit, first) {
   assert.notEqual(replacement.uri, first.uri);
   await refresh();
   await visibleImage(dialog, replacement.cid);
+  assert.equal(await usedWords.innerText(), 'pine');
   await page.evaluate((address) => window.rehearsalWallet.select(address), addresses.bob);
   await dialog.locator('[data-act="mint"]').click();
   await until(() => calendar.hasTaken(1, addresses.bob), 'new mint after redelivery');

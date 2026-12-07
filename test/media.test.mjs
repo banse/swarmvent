@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createMediaResolver, deliveryRecordUrl} from '../web/media.mjs';
+import {keccak256, toUtf8Bytes} from 'ethers';
+import {createArtworkJobResolver, createMediaResolver, deliveryRecordUrl} from '../web/media.mjs';
 
 const cid = 'bafybeigcf6r7bpxxsqh6ublkqx5a5wqpn65umksfdhlluidn4delt2vazq';
 const gateway = 'https://imd-ipfs.xyz/ipfs/';
@@ -44,6 +45,113 @@ function serve(routes = {}) {
   };
   return {fetchImpl, requests};
 }
+
+test('artwork job attribution reads the exact onchain result and follows its job ID for prints and films', async () => {
+  for (const [day, jobId, files] of [[1, imageJob, [imageFile]], [6, filmJob, [imageFile, videoFile]]]) {
+    const body = JSON.stringify({complete: true, state: 'completed', jobId, projectId: 'another-project', files});
+    const mock = serve({[gateway + cid + '/result.json']: new Response(body)});
+    const lookup = createArtworkJobResolver(mock);
+    const delivered = {...door, day, status:'delivered', resultHash:keccak256(toUtf8Bytes(body))};
+    assert.equal(await lookup(delivered), jobId);
+    assert.deepEqual(mock.requests, [gateway + cid + '/result.json']);
+    assert.equal(await lookup({...delivered, resultHash:'0x' + '1'.repeat(64)}), null);
+  }
+});
+
+test('a confirmed Intake completion identifies the winning artwork job when the result gateway is unavailable', async () => {
+  const resultHash = '0x' + '1'.repeat(64);
+  const receipt = intake();
+  receipt.entries[1].completion = {state:'confirmed', status:0, delivered:true, resultHash, uri:resultUri};
+  const route = api + 'intake/1/' + tx;
+  const result = api + 'jobs/' + imageJob + '/result';
+  const accepted = {jobId:imageJob,state:'completed',complete:true,files:[imageFile]};
+  const mock = serve({[route]:receipt,[result]:accepted});
+  const lookup = createArtworkJobResolver(mock);
+  assert.equal(await lookup({...door, status:'delivered', resultHash, getOrderingTx:async () => tx}), imageJob);
+  assert.deepEqual(mock.requests, [gateway + cid + '/result.json', route, result]);
+  const delivered = {...door, status:'delivered', resultHash, orderingTx:tx, resultUri:''};
+  for (const change of [
+    {state:'admitted'}, {requestId:'0x' + 'f'.repeat(64)},
+    {completion:{...receipt.entries[1].completion,resultHash:'0x' + '2'.repeat(64)}},
+    {completion:{...receipt.entries[1].completion,delivered:false}},
+    {completion:{...receipt.entries[1].completion,status:1}},
+    {admission:{result:{kind:'job',jobId:'wrong/route'}}},
+  ]) {
+    const variant = {...receipt, entries:[{...receipt.entries[1],...change}]};
+    const invalid = serve({[route]:variant,[result]:accepted});
+    assert.equal(await createArtworkJobResolver(invalid)(delivered), null);
+    assert.deepEqual(invalid.requests,[route]);
+  }
+  const ambiguous = {...receipt, entries:[...receipt.entries,receipt.entries[1]]};
+  assert.equal(await createArtworkJobResolver(serve({[route]:ambiguous,[result]:accepted}))(delivered), null);
+});
+
+test('an owner override is credited only when the committed result lists the same artwork', async () => {
+  const body = JSON.stringify({complete:true,state:'completed',jobId:filmJob,files:[imageFile,videoFile]});
+  const mock = serve({[gateway + cid + '/result.json']:new Response(body)});
+  const lookup = createArtworkJobResolver(mock);
+  const delivered = {...door,day:24,status:'delivered',resultHash:keccak256(toUtf8Bytes(body))};
+  const media = {image:'ipfs://' + cid + '/' + imageFile.path, animation:videoFile.url};
+  assert.equal(await lookup({...delivered,ownerMedia:media}),filmJob);
+  assert.equal(await lookup({...delivered,ownerMedia:{...media,image:'https://example.org/replacement.png'}}),null);
+  assert.equal(await lookup({...delivered,ownerMedia:{...media,animation:gateway + cid + '/other.mp4'}}),null);
+});
+
+test('a gateway outage can still attribute owner media by its exact accepted artifact', async () => {
+  const resultHash = '0x' + '1'.repeat(64);
+  const receipt = intake();
+  receipt.entries[1].completion = {state:'confirmed',status:0,delivered:true,resultHash,uri:resultUri};
+  const mock = serve({
+    [api + 'intake/1/' + tx]:receipt,
+    [api + 'jobs/' + imageJob + '/result']:{jobId:imageJob,state:'completed',files:[imageFile]},
+  });
+  const lookup = createArtworkJobResolver(mock);
+  const corrected = {...door,status:'delivered',resultHash,orderingTx:tx,ownerMedia:{image:imageFile.url,animation:''}};
+  assert.equal(await lookup(corrected),imageJob);
+  assert.equal(await lookup({...corrected,ownerMedia:{image:api + 'artifacts/' + videoHash}}),null);
+});
+
+test('a hash-verified empty snapshot can identify an owner correction through the accepted job artifact', async () => {
+  const uri = api + 'intake-results/snapshot';
+  const snapshot = JSON.stringify({jobId:imageJob,state:'completed',complete:true,files:[]});
+  const resultHash = keccak256(toUtf8Bytes(snapshot));
+  const receipt = intake();
+  receipt.entries[1].completion = {state:'confirmed',status:0,delivered:true,resultHash,uri};
+  const route = api + 'intake/1/' + tx, result = api + 'jobs/' + imageJob + '/result';
+  const mock = serve({[uri]:new Response(snapshot),[route]:receipt,
+    [result]:{jobId:imageJob,state:'completed',complete:true,files:[imageFile]}});
+  const lookup = createArtworkJobResolver(mock);
+  const corrected = {...door,status:'delivered',resultUri:uri,resultHash,orderingTx:tx,ownerMedia:{image:imageFile.url,animation:''}};
+  assert.equal(await lookup(corrected),imageJob);
+  assert.deepEqual(mock.requests,[uri,route,result]);
+});
+
+test('a confirmed Intake without accepted artwork cannot credit a normal door to its job', async () => {
+  const resultHash = '0x' + '1'.repeat(64);
+  const receipt = intake();
+  receipt.entries[1].completion = {state:'confirmed',status:0,delivered:true,resultHash,uri:resultUri};
+  const route = api + 'intake/1/' + tx, result = api + 'jobs/' + imageJob + '/result';
+  const delivered = {...door,status:'delivered',resultUri:'',resultHash,orderingTx:tx};
+  const accepted = {jobId:imageJob,state:'completed',complete:true,files:[]};
+  for (const candidate of [accepted, {...accepted,files:[{path:'notes.txt',mediaType:'text/plain'}]},
+    {...accepted,state:'executing',complete:false,files:[imageFile]}]) {
+    const mock = serve({[route]:receipt,[result]:candidate});
+    assert.equal(await createArtworkJobResolver(mock)(delivered),null);
+    assert.deepEqual(mock.requests,[route,result]);
+  }
+});
+
+test('artwork job links require a delivered production door and verifiable provenance', async () => {
+  const mock = serve();
+  const lookup = createArtworkJobResolver(mock);
+  const data = {...door,status:'delivered',resultHash:'0x' + '1'.repeat(64)};
+  assert.equal(await lookup({...data,status:'funded'}),null);
+  assert.equal(await lookup({...data,chainId:31337}),null);
+  assert.equal(await lookup({...data,resultUri:'https://example.org/result.json'}),null);
+  assert.deepEqual(mock.requests,[]);
+  await assert.rejects(lookup(data,{signal:AbortSignal.abort()}),{name:'AbortError'});
+  assert.deepEqual(mock.requests,[]);
+});
 
 test('owner media replaces a stale receipt and uses the exact supplied IPFS image and animation paths', async () => {
   const mock = serve();

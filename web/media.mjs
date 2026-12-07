@@ -3,6 +3,7 @@
 const IMD_GATEWAY = 'https://imd-ipfs.xyz/ipfs/';
 const IMD_API = 'https://api.imd.fun/';
 const HASH = /^0x[0-9a-f]{64}$/i;
+const JOB_UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const IMAGE = /\.(?:apng|avif|bmp|gif|jpe?g|png|svg|webp)$/i;
 const VIDEO = /\.(?:m4v|mov|mp4|ogv|webm)$/i;
 const MAX_JSON_BYTES = 2 * 1024 * 1024;
@@ -224,7 +225,7 @@ export function deliveryRecordUrl(uri, config) {
   return url.href.startsWith(receipts.href) && /^[a-z\d_-]+$/i.test(url.href.slice(receipts.href.length)) ? url.href : null;
 }
 
-async function jobResult(door, config) {
+async function intakeEntry(door, config) {
   const {api, signal} = config;
   signal?.throwIfAborted();
   const tx = door.orderingTx || await door.getOrderingTx?.();
@@ -234,17 +235,70 @@ async function jobResult(door, config) {
   if ((receipt.chainId != null && Number(receipt.chainId) !== chainId) ||
       (receipt.transactionHash && receipt.transactionHash.toLowerCase() !== tx.toLowerCase())) throw Error('The intake receipt does not match this transaction.');
   const entries = Array.isArray(receipt.entries) ? receipt.entries : [];
-  const entry = door.requestId
-    ? entries.find(item => item?.requestId?.toLowerCase() === door.requestId.toLowerCase())
-    : entries.length === 1 ? entries[0] : null;
+  const matches = door.requestId
+    ? entries.filter(item => item?.requestId?.toLowerCase() === door.requestId.toLowerCase()) : entries;
+  const entry = matches.length === 1 ? matches[0] : null;
   const admission = entry?.admission?.result;
   if ((entry?.completion?.resultHash && door.resultHash && entry.completion.resultHash.toLowerCase() !== door.resultHash.toLowerCase()) ||
       (admission?.kind && admission.kind !== 'job') || !/^[a-z\d_-]{1,128}$/i.test(admission?.jobId || '')) {
     throw Error('The matching intake record has no accepted job yet.');
   }
-  const job = await readJson(new URL('jobs/' + admission.jobId + '/result', api).href, config);
-  if (job.jobId && job.jobId !== admission.jobId) throw Error('The result belongs to another job.');
+  return entry;
+}
+
+async function jobResult(entry, config) {
+  const {jobId} = entry.admission.result;
+  const job = await readJson(new URL('jobs/' + jobId + '/result', config.api).href, config);
+  if (job.jobId && job.jobId !== jobId) throw Error('The result belongs to another job.');
   return job;
+}
+
+function jobUuid(value) {
+  return typeof value === 'string' && JOB_UUID.test(value) ? value.toLowerCase() : null;
+}
+
+function manifestJobId(record, directory, door, urls) {
+  const jobId = jobUuid(record?.jobId);
+  if (!jobId) return null;
+  const owner = door.ownerMedia && locateDoor(door,urls);
+  const isFilm = [6,24].includes(Number(door.day));
+  const matched = {};
+  applyFiles(record,directory,matched,urls,urls.api,(kind,href) => {
+    if (href && (!owner || owner[kind] === href)) matched[kind] = href;
+  },isFilm);
+  if (owner && (!matched.image || (isFilm && !matched.video))) return null;
+  return matched.image || matched.video ? jobId : null;
+}
+
+// Door details request this separately so showing the house or its artwork never waits for provenance.
+export function createArtworkJobResolver({gateway, apiBase, chainId, fetchImpl = globalThis.fetch, timeoutMs = 8000} = {}) {
+  const urls = mediaUrls({gateway,apiBase,chainId});
+  return async function resolveJob(door, {signal} = {}) {
+    signal?.throwIfAborted();
+    if (door.status !== 'delivered' || Number(door.chainId ?? chainId) !== 1 ||
+        !HASH.test(door.resultHash) || /^0x0{64}$/i.test(door.resultHash)) return null;
+    const config = {urls, api:urls.api, fetchImpl, timeoutMs, signal};
+    const {manifest,directory} = locateResult(door.resultUri,urls,urls.api);
+    if (manifest) {
+      try {
+        const record = await readJson(manifest,config,door.resultHash);
+        const jobId = manifestJobId(record,directory,door,urls);
+        if (jobId) return jobId;
+      } catch { signal?.throwIfAborted(); }
+    }
+    if (!HASH.test(door.requestId) || !(door.orderingTx || door.getOrderingTx)) return null;
+    try {
+      const entry = await intakeEntry(door,config);
+      const {completion,admission} = entry;
+      if (entry.state !== 'completed' || completion?.state !== 'confirmed' || completion.status !== 0 ||
+          completion.delivered !== true || completion.resultHash?.toLowerCase() !== door.resultHash.toLowerCase() ||
+          admission.result.kind !== 'job' || !jobUuid(admission.result.jobId)) return null;
+      const record = await jobResult(entry,config);
+      if (record.state !== 'completed' && record.complete !== true) return null;
+      return manifestJobId(record,directory,door,urls);
+    } catch { signal?.throwIfAborted(); }
+    return null;
+  };
 }
 
 export function createMediaResolver({gateway, apiBase, chainId, fetchImpl = globalThis.fetch, timeoutMs = 8000} = {}) {
@@ -289,7 +343,8 @@ export function createMediaResolver({gateway, apiBase, chainId, fetchImpl = glob
     }
     if (!complete() && (door.orderingTx || door.getOrderingTx)) {
       try {
-        const record = await jobResult(door, config);
+        const entry = await intakeEntry(door, config);
+        const record = await jobResult(entry, config);
         applyFiles(record, null, assets, urls, api, keep, isFilm);
       } catch { signal?.throwIfAborted(); }
     }

@@ -345,6 +345,7 @@ test('actual transferred token and original payer refund rights stay independent
   await model.connect();
   assert.equal(model.door(1).canRefund, true);
   assert.equal(model.door(1).myWord, 'spruce');
+  assert.equal(model.door(1).usedWords, null);
   assert.deepEqual(
     model.holdings().map((i) => [i.kind, i.owned]),
     [['claim', false]]
@@ -925,6 +926,7 @@ test('a skip during an outstanding order changes future words, and each refusal 
   assert.equal(model.door(1).status, 'funded');
   assert.equal(model.door(1).canRetry, false);
   assert.deepEqual(model.door(1).skippedSlots, [1]);
+  assert.deepEqual(model.door(1).usedWords, words);
   assert.deepEqual(model.door(1).retryWords, ['spruce', 'lantern']);
 
   model.destroy();
@@ -967,6 +969,7 @@ test('a skip during an outstanding order changes future words, and each refusal 
   emit('WordSkipped', [1, 3]);
   await model.refresh();
   assert.deepEqual(model.door(1).skippedSlots, [1, 3]);
+  assert.deepEqual(model.door(1).usedWords, ['spruce', 'lantern']);
   assert.deepEqual(model.door(1).retryWords, ['spruce']);
   assert.equal(model.door(1).unchangedRefusal, false);
   assert.deepEqual(model.door(1).words, words);
@@ -1073,15 +1076,17 @@ test('failure reasons display complete printable UTF-8 and retain binary bytes32
   model.destroy();
 });
 
-test('a late winner uses the earlier order transaction even when requestedAt still belongs to the later retry', async () => {
+test('a late winner uses the earlier transaction and its original word slots even after a revised retry', async () => {
   const {open, state, emit} = environment();
   const early = hash(71),
     late = hash(72);
-  emit('Elfed', [1, 1, bob, 1, 'fir', parseEther('0.5')]);
+  emit('Elfed', [1, 1, alice, 1, 'fir', parseEther('0.2')]);
+  emit('Elfed', [1, 2, bob, 2, 'fir', parseEther('0.3')]);
   emit('DoorOrdered', [1, early, bob, parseEther('0.5'), 1]);
   state.block++;
   state.time += 12;
   const latestAt = state.time;
+  emit('WordSkipped', [1, 2]);
   emit('DoorOrdered', [1, late, alice, parseEther('0.5'), 2]);
   state.block++;
   state.time += 12;
@@ -1089,7 +1094,8 @@ test('a late winner uses the earlier order transaction even when requestedAt sti
   state.doors.set(1, {
     status: 3,
     raised: '0.5',
-    words: ['fir'],
+    words: ['fir', 'fir'],
+    mask: 2,
     orders: 2,
     requested: latestAt,
     delivered: state.time,
@@ -1098,8 +1104,33 @@ test('a late winner uses the earlier order transaction even when requestedAt sti
   });
   const model = await open();
   assert.equal(model.door(1).requestId, early);
+  assert.deepEqual(model.door(1).usedWords, ['fir', 'fir']);
+  assert.deepEqual(model.door(1).retryWords, ['fir']);
   assert.equal(await model.door(1).getOrderingTx(), hash(1005));
   assert.equal(model.door(1).orderingTx, hash(1005));
+  model.destroy();
+});
+
+test('a reorg that moves a skip across the same retry transaction refreshes its submitted words', async () => {
+  const {open, state, emit, row, words, nextBlock} = threeWordOrder();
+  nextBlock();
+  row.mask = 1;
+  row.orders = 2;
+  row.request = hash(72);
+  emit('WordSkipped', [1, 1]);
+  emit('DoorOrdered', [1, row.request, alice, parseEther('0.5'), 2]);
+  const [skip, retry] = state.logs.slice(-2);
+  skip.transactionHash = hash(777);
+  const changes = [];
+  const model = await open({onChange: ({reason}) => changes.push(reason)});
+  assert.deepEqual(model.door(1).usedWords, ['spruce', 'lantern']);
+
+  changes.length = 0;
+  [skip.logIndex, retry.logIndex] = [retry.logIndex, skip.logIndex];
+  state.blockHashes = new Map([[state.block, hash(900)]]);
+  await model.refresh();
+  assert.deepEqual(model.door(1).usedWords, words);
+  assert.deepEqual(changes, ['data']);
   model.destroy();
 });
 

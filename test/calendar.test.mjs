@@ -43,6 +43,7 @@ test('the eve and collecting scenarios match the approved design fixtures', () =
   assert.equal(active.door(1).raised, 0.4);
   assert.equal(active.door(1).remaining, 0.1);
   assert.equal(active.door(1).artwork, null);
+  assert.equal(active.door(1).usedWords, null);
 });
 
 test('the December 1 evening preview opens only the delivered door and its free mint', () => {
@@ -53,6 +54,7 @@ test('the December 1 evening preview opens only the delivered door and its free 
   assert.equal(calendar.today(), 1);
   const first = calendar.door(1);
   assert.equal(first.status, 'delivered');
+  assert.deepEqual(first.usedWords, ['lantern', 'pine']);
   assert.equal(first.raisedExact, '0.5');
   assert.equal(first.remainingExact, '0');
   assert.equal(first.deliveredAt, Date.UTC(2026, 11, 1, 16));
@@ -124,6 +126,7 @@ test('words and approval are validated on every write', () => {
   assert.throws(() => c.contribute(1,'candle',.1), /approv/i);
   const result = c.contribute(1,'lantern',.1);
   assert.equal(result.status, 'funded');
+  assert.deepEqual(result.usedWords, ['snow', 'starlight', 'lantern']);
   assert.equal(result.raised, .5);
   assert.equal(result.myWord, 'lantern');
   assert.equal(result.amountPaid, .1);
