@@ -8,6 +8,14 @@
     "https://rpc.mevblocker.io/fast",
     "https://ethereum.public.blockpi.network/v1/rpc/public"
   ],
+  "logRpcUrls": [
+    "https://rpc.mevblocker.io/fast",
+    "https://eth.api.pocket.network",
+    "https://ethereum.public.blockpi.network/v1/rpc/public",
+    "https://ethereum-rpc.publicnode.com"
+  ],
+  "logSpan": 5000,
+  "seasonStartBlock": 26531542,
   "multicallAddress": "0xca11bde05977b3631167028862be2a173976ca11",
   "imdAddress": "0xd34a99bc0f67ae1bbd63c660e6d0b0dd03e263b7",
   "intakeAddress": "0xa43e6f75ee006411f79ac1c84120606c2330de82",

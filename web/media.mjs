@@ -7,6 +7,10 @@ const JOB_UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const IMAGE = /\.(?:apng|avif|bmp|gif|jpe?g|png|svg|webp)$/i;
 const VIDEO = /\.(?:m4v|mov|mp4|ogv|webm)$/i;
 const MAX_JSON_BYTES = 2 * 1024 * 1024;
+// The IMD gateway resizes raster images on request (measured 2026-12-17: ?img-width=256&img-format=webp turns a 3.4-4.0 MB
+// print.png into a 35 KB WebP). Door windows show THUMB_WIDTH, the door panel PREVIEW_WIDTH, the full-size view the original.
+const RESIZABLE = /\.(?:jpe?g|png|webp|avif)$/i;
+const THUMB_WIDTH = 256, PREVIEW_WIDTH = 1024;
 
 function isLocal(host) {
   return host === 'localhost' || host === '[::1]' || /^127(?:\.\d{1,3}){3}$/.test(host);
@@ -74,7 +78,15 @@ function mediaUrls({gateway:gatewayUrl = IMD_GATEWAY, apiBase = IMD_API, chainId
   function asset(raw, relativeTo) {
     return ipfs(raw) || http(raw, relativeTo);
   }
-  return {http, ipfs, asset, trusted, gateway, api};
+  // A smaller copy of a gateway raster image, or the image itself when the gateway cannot make one or that copy failed.
+  function sized(href, width, failed) {
+    if (!href) return href;
+    const url = new URL(href);
+    if (url.origin !== gateway.origin || !url.pathname.startsWith(gateway.pathname) || url.search || !RESIZABLE.test(url.pathname)) return href;
+    url.search = '?img-width=' + width + '&img-format=webp';
+    return failed?.has(url.href) ? href : url.href;
+  }
+  return {http, ipfs, asset, trusted, sized, gateway, api};
 }
 
 // Apply the same origin check when assigning a source to an image, poster or film.
@@ -94,7 +106,7 @@ export function displayArtwork(art, config) {
     if (href && !urls.trusted(href) && ['record','image','video'].includes(kind) &&
         !externalLinks.some(link => link.href === href && link.kind === kind)) externalLinks.push({kind,href});
   }
-  return {...art, image, video, thumbnail:source(art.thumbnail) || image, externalLinks};
+  return {...art, image, video, thumbnail:source(art.thumbnail) || image, preview:source(art.preview) || image, externalLinks};
 }
 
 async function readJson(url, {urls, fetchImpl, timeoutMs, signal}, expectedHash) {
@@ -322,7 +334,8 @@ export function createMediaResolver({gateway, apiBase, chainId, fetchImpl = glob
     const artwork = () => {
       const externalLinks = Array.from(links, ([kind,href]) => ({kind,href}));
       if (!assets.image && !assets.video && !externalLinks.length) throw Error('The delivered artwork is unavailable. Try loading it again.');
-      return {...assets,thumbnail:assets.image,videoUnavailable:isFilm && !assets.video && !links.has('video'),alt,externalLinks};
+      return {...assets,thumbnail:urls.sized(assets.image,THUMB_WIDTH,failed),preview:urls.sized(assets.image,PREVIEW_WIDTH,failed),
+        videoUnavailable:isFilm && !assets.video && !links.has('video'),alt,externalLinks};
     };
     const result = locateDoor(door,urls);
     if (result.external) keep(result.external.kind,result.external.href);

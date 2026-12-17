@@ -51,7 +51,7 @@ export function createArtworkStore(resolve, onChange, resolveJob) {
     status(day) { return entries.get(day)?.status; },
     failed(day, url) {
       const entry = entries.get(day);
-      if (!entry || !url || entry.failed.has(url) || ![entry.artwork?.image,entry.artwork?.thumbnail,entry.artwork?.video].includes(url)) return;
+      if (!entry || !url || entry.failed.has(url) || ![entry.artwork?.image,entry.artwork?.thumbnail,entry.artwork?.preview,entry.artwork?.video].includes(url)) return;
       entry.failed.add(url);
       load(entry);
       onChange();

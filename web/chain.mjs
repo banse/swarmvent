@@ -29,6 +29,12 @@ const MAINNET_MULTICALL = '0xca11bde05977b3631167028862be2a173976ca11';
 const START = Date.UTC(2026, 11, 1);
 const DAY = 86_400_000;
 const RETRY_DELAY = 2 * DAY;
+// Event history (2026-12-17 performance round): ranges start at config.logSpan and up to LOG_LANES run at once, each on its
+// own endpoint first; a log read that hangs moves on after LOG_TIMEOUT (MEV Blocker stalled 12-15 s on 12-16/17).
+const LOG_LANES = 4;
+const LOG_TIMEOUT = 8000;
+const CALL_TIMEOUT = 12000;
+const HISTORY_VERSION = 1;
 // On an Ethereum fork at block 26,530,611, 7,000-byte prompts used up to 963,096 gas.
 // A 196,192-gas partial quote could become a 906,709-gas fill before mining.
 const ELF_ORDER_GAS = 1_150_000n;
@@ -54,7 +60,14 @@ function checkConfig(config) {
   if (!Number.isSafeInteger(config.deploymentBlock) || config.deploymentBlock < 0)
     throw Error('Set the contract deployment block.');
   if (!Array.isArray(config.rpcUrls) || !config.rpcUrls.length) throw Error('Set a public read RPC.');
-  for (const value of config.rpcUrls) {
+  if (config.logRpcUrls != null && (!Array.isArray(config.logRpcUrls) || !config.logRpcUrls.length))
+    throw Error('Set at least one event history RPC or leave logRpcUrls out.');
+  if (config.logSpan != null && (!Number.isSafeInteger(config.logSpan) || config.logSpan < 1))
+    throw Error('Set the event history span as a whole number of blocks.');
+  if (config.seasonStartBlock != null &&
+      (!Number.isSafeInteger(config.seasonStartBlock) || config.seasonStartBlock < config.deploymentBlock))
+    throw Error('Set the season start block at or after the deployment block.');
+  for (const value of [...config.rpcUrls, ...(config.logRpcUrls || [])]) {
     const url = new URL(value);
     const local = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
     if (url.username || url.password || (url.protocol !== 'https:' && !(local && url.protocol === 'http:')))
@@ -78,14 +91,15 @@ function checkConfig(config) {
 
 // A log read refused for its block span or result size names that limit, and only that refusal
 // splits a range. A rate limit can use the same words ("exceeded"), and must never split one.
-const RATE_LIMIT = /rate.?limit|too many requests|throttl|credits/i;
+const RATE_LIMIT = /rate.?limit|too many requests|throttl|credits|quota/i;
 const SIZE_LIMIT =
   /block range|range (?:is|too|limit)|too many|too large|exceed|more than|limit.*(?:block|result)|response size/i;
 
-function classified(e, method, text) {
+function classified(e, method, text, status) {
   if (method === 'eth_getLogs') {
     e.archive = /archive/i.test(text);
-    e.sizeLimit = !e.archive && !RATE_LIMIT.test(text) && SIZE_LIMIT.test(text);
+    // HTTP 429 is a rate limit whatever its words ("daily request quota exceeded" once split ranges down to one block).
+    e.sizeLimit = !e.archive && status !== 429 && !RATE_LIMIT.test(text) && SIZE_LIMIT.test(text);
   }
   return e;
 }
@@ -106,7 +120,7 @@ function createRpc(config, fetchImpl) {
       credentials: 'omit',
       referrerPolicy: 'no-referrer',
       cache: 'no-store',
-      signal: AbortSignal.timeout(12000),
+      signal: AbortSignal.timeout(method === 'eth_getLogs' ? LOG_TIMEOUT : CALL_TIMEOUT),
       body: JSON.stringify({jsonrpc: '2.0', id: requestId, method, params})
     });
     if (!response.ok) {
@@ -115,7 +129,7 @@ function createRpc(config, fetchImpl) {
         detail = String((await response.json())?.error?.message || '');
       } catch {}
       const e = Error('Ethereum RPC returned HTTP ' + response.status + (detail ? ': ' + detail : '.'));
-      throw classified(e, method, detail);
+      throw classified(e, method, detail, response.status);
     }
     const body = await response.json();
     if (body.id !== requestId || body.jsonrpc !== '2.0') throw Error('Invalid Ethereum RPC response.');
@@ -128,13 +142,16 @@ function createRpc(config, fetchImpl) {
     if (!Object.hasOwn(body, 'result')) throw Error('Incomplete Ethereum RPC response.');
     return body.result;
   }
-  return async function rpc(method, params = []) {
+  const lists = {calls: config.rpcUrls, logs: config.logRpcUrls || config.rpcUrls};
+  async function rpc(method, params = [], lane = 0) {
     const kind = method === 'eth_getLogs' ? 'logs' : 'calls',
-      initial = preferred[kind];
+      urls = lists[kind],
+      initial = preferred[kind] + lane;
     let failure, sizeLimit;
-    for (let offset = 0; offset < config.rpcUrls.length; offset++) {
-      const index = (initial + offset) % config.rpcUrls.length,
-        url = config.rpcUrls[index];
+    const errors = [];
+    for (let offset = 0; offset < urls.length; offset++) {
+      const index = (initial + offset) % urls.length,
+        url = urls[index];
       if (kind === 'logs' && noHistory.has(url)) continue;
       try {
         if (!verified.has(url)) {
@@ -154,12 +171,18 @@ function createRpc(config, fetchImpl) {
         if (/revert/i.test(e.message)) throw e;
         if (e.archive) noHistory.add(url);
         if (e.sizeLimit) sizeLimit ??= e;
+        errors.push(new URL(url).host + ': ' + (e.name === 'TimeoutError' ? 'no answer in time' : e.message));
       }
     }
     // Another endpoint's outage or archive refusal must not hide a size limit: a smaller range
     // lets the capped endpoint serve what the others could not.
-    throw sizeLimit || failure || Error('No configured Ethereum RPC serves older event history.');
-  };
+    if (sizeLimit) throw sizeLimit;
+    // Every endpoint's own answer, not only the last one (12-07 review: the last error alone hid the others).
+    if (errors.length > 1) throw Object.assign(Error('Every Ethereum RPC failed. ' + errors.join('; ')), {endpoints: errors});
+    throw failure || Error('No configured Ethereum RPC serves older event history.');
+  }
+  rpc.logSpan = config.logSpan;
+  return rpc;
 }
 
 function call(target, iface, name, args = [], optional = false) {
@@ -262,8 +285,27 @@ async function identity(config, iface, rpc, read, block) {
   return {imd, intake};
 }
 
-// Range-limited RPCs can still serve the calendar. Shrink only on an explicit log range/size error.
+// Ranges of rpc.logSpan blocks (the whole range when unset), up to LOG_LANES at once, each lane starting at its own
+// endpoint; results keep block order.
 async function readLogs(rpc, address, topics, start, end) {
+  if (end < start) return [];
+  const span = Math.min(end - start + 1, rpc.logSpan || Infinity);
+  const ranges = [];
+  for (let from = start; from <= end; from += span) ranges.push([from, Math.min(from + span - 1, end)]);
+  const parts = new Array(ranges.length);
+  let next = 0;
+  const lane = async (index) => {
+    while (next < ranges.length) {
+      const i = next++;
+      parts[i] = await readRange(rpc, address, topics, ranges[i][0], ranges[i][1], index);
+    }
+  };
+  await Promise.all(Array.from({length: Math.min(LOG_LANES, ranges.length)}, (_, i) => lane(i)));
+  return parts.flat();
+}
+
+// Range-limited RPCs can still serve the calendar. Shrink only on an explicit log range/size error.
+async function readRange(rpc, address, topics, start, end, lane) {
   const all = [];
   let span = end - start + 1;
   for (let from = start; from <= end;) {
@@ -271,7 +313,7 @@ async function readLogs(rpc, address, topics, start, end) {
     try {
       const logs = await rpc('eth_getLogs', [
         {address, topics, fromBlock: toQuantity(from), toBlock: toQuantity(to)}
-      ]);
+      ], lane);
       if (!Array.isArray(logs)) throw Error('Incomplete event history from read RPC.');
       for (const l of logs) {
         if (!l.removed && getAddress(l.address) === address) all.push(l);
@@ -298,40 +340,49 @@ async function firstBlockAt(rpc, deployment, head, seconds) {
   return low;
 }
 
+// The season's last block never changes once found (one search per page, not per read).
+const seasonEnds = new WeakMap();
+
 async function seasonLogs(rpc, config, topics, head, prior) {
   let from = prior ? prior.head.number + 1 : config.deploymentBlock,
     to = head.number;
+  // 1 December's first block is a constant (deployment.json seasonStartBlock); without it, search for it.
+  if (!prior && config.seasonStartBlock != null) from = Math.max(from, config.seasonStartBlock);
   // All contributions and free mints are confined to the season, including for a visitor years later.
   if (to - from > 8000) {
-    if (!prior) from = await firstBlockAt(rpc, from, head, START / 1000);
-    if (asDate(head.time) > START + 24 * DAY)
-      to = Math.min(
-        to,
-        (await firstBlockAt(rpc, config.deploymentBlock, head, (START + 24 * DAY) / 1000)) - 1
-      );
+    if (!prior && config.seasonStartBlock == null) from = await firstBlockAt(rpc, from, head, START / 1000);
+    if (asDate(head.time) > START + 24 * DAY) {
+      if (!seasonEnds.has(config))
+        seasonEnds.set(config, (await firstBlockAt(rpc, config.deploymentBlock, head, (START + 24 * DAY) / 1000)) - 1);
+      to = Math.min(to, seasonEnds.get(config));
+    }
   }
   return readLogs(rpc, config.contractAddress, topics, from, to);
 }
 
+// A history that disagrees with the contract's own counts. A snapshot that fails this is dropped and history reread.
+const mismatch = (message) => Object.assign(Error(message), {mismatch: true});
+
 async function elfHistory(rpc, config, iface, rows, head, prior) {
   let entries = prior?.elves || [];
   const expected = rows.reduce((sum, d) => sum + Number(d.wordCount), 0);
-  if (entries.length === expected) return entries;
-  const logs = await seasonLogs(rpc, config, iface.encodeFilterTopics('Elfed', []), head, prior);
-  entries = [
-    ...entries,
-    ...logs.map((log) => {
-      const {day, slot, wallet, tokenId, word, paid} = iface.parseLog(log).args;
-      return {day: Number(day), slot: Number(slot), payer: wallet, tokenId: String(tokenId), word, paid};
-    })
-  ];
+  if (entries.length !== expected) {
+    const logs = await seasonLogs(rpc, config, iface.encodeFilterTopics('Elfed', []), head, prior);
+    entries = [
+      ...entries,
+      ...logs.map((log) => {
+        const {day, slot, wallet, tokenId, word, paid} = iface.parseLog(log).args;
+        return {day: Number(day), slot: Number(slot), payer: wallet, tokenId: String(tokenId), word, paid};
+      })
+    ];
+  }
   const slots = new Set(entries.map((r) => r.day + '-' + r.slot));
   if (
     entries.length !== expected ||
     slots.size !== expected ||
     entries.some((r) => rows[r.day - 1]?.words[r.slot - 1] !== r.word)
   ) {
-    throw Error(
+    throw mismatch(
       'The RPC returned incomplete contribution history. Check the deployment block or retry another RPC.'
     );
   }
@@ -357,7 +408,7 @@ function failureText(value) {
 async function orderHistory(rpc, config, iface, rows, policy, head, prior) {
   const previous =
     prior?.operations || rows.map(() => ({orders: new Map(), mask: 0, refusedMask: null, media: null}));
-  if (!rows.some((row) => row.orders > 0n)) return previous;
+  if (!rows.some((row) => row.orders > 0n) && previous.every((d) => !d.orders.size)) return previous;
   const topics = ['DoorOrdered', 'DoorFailed', 'WordSkipped', 'DoorMediaSet'].map(
     (name) => iface.getEvent(name).topicHash
   );
@@ -378,7 +429,7 @@ async function orderHistory(rpc, config, iface, rows, policy, head, prior) {
       entry.orders.set(args.requestId, {hash: log.transactionHash, mask: entry.mask});
     } else if (name === 'DoorFailed' && args.status === 1n) {
       entry.refusedMask = entry.orders.get(args.requestId)?.mask;
-      if (entry.refusedMask == null) throw Error('The refused order is missing from the RPC event history.');
+      if (entry.refusedMask == null) throw mismatch('The refused order is missing from the RPC event history.');
     } else if (name === 'WordSkipped') {
       const slot = Number(args.slot);
       if (slot < 1 || slot > 5) throw Error('Invalid skipped word slot.');
@@ -393,7 +444,7 @@ async function orderHistory(rpc, config, iface, rows, policy, head, prior) {
       (rows[i].orders > 0n && !d.orders.has(rows[i].requestId)) ||
       d.mask !== policy[i].mask
     )
-      throw Error(
+      throw mismatch(
         'The RPC returned incomplete order or word history. Check the deployment block or refresh.'
       );
   }
@@ -416,6 +467,7 @@ export async function createChainCalendar({
   onChange,
   fetchImpl = globalThis.fetch,
   storage: storageInput,
+  history = null,
   now = Date.now
 }) {
   const config = checkConfig(input);
@@ -438,6 +490,12 @@ export async function createChainCalendar({
   const storage = localStorageFor(storageInput);
   const pendingKey = 'swarmvent:transaction:' + chain + ':' + c;
   const receiptKey = 'swarmvent:receipt:' + chain + ':' + c;
+  // Event history up to a known block: only the snapshot shipped with the site (assets/history.json, as trusted as this
+  // code). Its block must still be canonical; only later blocks are read. Nothing read is kept in the browser: owner media
+  // and contributor fields cannot be checked against the contract, so a stored copy would keep a dishonest endpoint's
+  // answer for every later visit (security review of b32b07b).
+  let seeds = [history].map(reviveHistory).filter(Boolean);
+  const checkedSeeds = new Map();
   let provider = null,
     wallet = null,
     walletChainId = null,
@@ -642,10 +700,21 @@ export async function createChainCalendar({
         mask: Number(values[policyStart + i * 3 + 2])
       };
     });
-    const [elves, operations] = await Promise.all([
-      elfHistory(rpc, config, iface, rows, head, prior),
-      orderHistory(rpc, config, iface, rows, policy, head, prior)
-    ]);
+    const base = prior || (await seedFor(head));
+    const histories = (from) =>
+      Promise.all([
+        elfHistory(rpc, config, iface, rows, head, from),
+        orderHistory(rpc, config, iface, rows, policy, head, from)
+      ]);
+    let elves, operations;
+    try {
+      [elves, operations] = await histories(base);
+    } catch (e) {
+      // A snapshot that disagrees with the contract's counts is dropped and the whole history read once.
+      if (prior || !base || !e.mismatch) throw e;
+      seeds = [];
+      [elves, operations] = await histories(null);
+    }
     const byDay = rows.map((_, i) => ({
       paid: account ? values[29 + i * 3] : 0n,
       minted: account ? values[30 + i * 3] : false,
@@ -843,6 +912,70 @@ export async function createChainCalendar({
       storage?.setItem(receiptKey, JSON.stringify(receipt));
     } catch {}
     if (pending?.hash === item.hash) setPending(null);
+  }
+
+  function reviveHistory(raw) {
+    try {
+      if (!raw || raw.version !== HISTORY_VERSION || raw.chainId !== chain || String(raw.contract).toLowerCase() !== c.toLowerCase())
+        return null;
+      const {number, hash, time} = raw.head || {};
+      if (!Number.isSafeInteger(number) || number < config.deploymentBlock || !isHash(hash) || !Number.isSafeInteger(time)) return null;
+      const int = (v, low, high) => {
+        if (!Number.isSafeInteger(v) || v < low || v > high) throw Error();
+        return v;
+      };
+      const digits = (v) => {
+        if (typeof v !== 'string' || !/^\d{1,78}$/.test(v)) throw Error();
+        return v;
+      };
+      const elves = raw.elves.map((e) => {
+        if (typeof e.word !== 'string') throw Error();
+        return {day: int(e.day, 1, 24), slot: int(e.slot, 1, 5), payer: getAddress(e.payer), tokenId: digits(e.tokenId),
+          word: e.word, paid: BigInt(digits(e.paid))};
+      });
+      if (!Array.isArray(raw.operations) || raw.operations.length !== 24) return null;
+      const operations = raw.operations.map((d) => {
+        const orders = new Map(d.orders.map(([id, o]) => {
+          if (!isHash(id) || !isHash(o.hash)) throw Error();
+          return [id, {hash: o.hash, mask: int(o.mask, 0, 31)}];
+        }));
+        const media = d.media === null ? null : {image: String(d.media.image), animation: String(d.media.animation)};
+        return {orders, mask: int(d.mask, 0, 31), refusedMask: d.refusedMask === null ? null : int(d.refusedMask, 0, 31), media};
+      });
+      return {head: {number, hash: hash.toLowerCase(), time}, elves, operations};
+    } catch {
+      return null;
+    }
+  }
+  // The newest seed at or below the read block whose block hash the chain still has (one read per seed and page).
+  async function seedFor(head) {
+    for (const seed of seeds) {
+      if (seed.head.number > head.number) continue;
+      if (!checkedSeeds.has(seed)) {
+        const block = await rpc('eth_getBlockByNumber', [toQuantity(seed.head.number), false]).catch(() => null);
+        checkedSeeds.set(seed, block?.hash?.toLowerCase() === seed.head.hash);
+      }
+      if (checkedSeeds.get(seed)) return seed;
+    }
+    return null;
+  }
+  // The read history of the last verified load, as JSON (scripts/history-snapshot.mjs writes it to assets/history.json).
+  function historySnapshot() {
+    if (!current) return null;
+    const {head, elves, operations} = current;
+    return {
+      version: HISTORY_VERSION,
+      chainId: chain,
+      contract: c.toLowerCase(),
+      head: {number: head.number, hash: head.hash, time: head.time},
+      elves: elves.map((e) => ({day: e.day, slot: e.slot, payer: e.payer, tokenId: e.tokenId, word: e.word, paid: String(e.paid)})),
+      operations: operations.map((d) => ({
+        orders: [...d.orders].map(([id, o]) => [id, {hash: o.hash, mask: o.mask}]),
+        mask: d.mask,
+        refusedMask: d.refusedMask ?? null,
+        media: d.media ? {image: d.media.image, animation: d.media.animation} : null
+      }))
+    };
   }
 
   async function load(epoch, account, minBlock) {
@@ -1321,6 +1454,7 @@ export async function createChainCalendar({
       return {number, hash};
     },
     contractAddress: c,
+    historySnapshot,
     nowMs,
     today,
     door,

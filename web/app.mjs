@@ -361,12 +361,14 @@ async function loadModel() {
   const mode = document.getElementById('site-mode');
   mode.textContent = deployment.chainId === 1 ? 'Ethereum mainnet' : 'Local Ethereum rehearsal';
   mode.title = 'Calendar and contract details';
-  const [{createChainCalendar},{createMediaResolver,createArtworkJobResolver},abi] = await Promise.all([
-    import('./chain.mjs'),import('./media.mjs'),json('./assets/swarmvent-abi.json'),
+  // assets/history.json: the event history up to its block, shipped with the site (scripts/history-snapshot.mjs). The page
+  // reads only later blocks; a missing or stale file costs a full read, never a wrong calendar (chain.mjs checks it).
+  const [{createChainCalendar},{createMediaResolver,createArtworkJobResolver},abi,history] = await Promise.all([
+    import('./chain.mjs'),import('./media.mjs'),json('./assets/swarmvent-abi.json'),json('./assets/history.json').catch(() => null),
   ]);
   wallets = discoverWallets(window,scheduleLiveUpdate);
   artwork = createArtworkStore(createMediaResolver(deployment),scheduleLiveUpdate,createArtworkJobResolver(deployment));
-  return createChainCalendar({config:deployment,abi,artworkFor:artwork.artworkFor,onChange:scheduleLiveUpdate});
+  return createChainCalendar({config:deployment,abi,history,artworkFor:artwork.artworkFor,onChange:scheduleLiveUpdate});
 }
 
 async function start() {

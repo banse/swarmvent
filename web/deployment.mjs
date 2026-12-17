@@ -22,7 +22,8 @@ export function validateDeployment(config, siteOrigin) {
   }
   if (config.contractAddress && (!Number.isSafeInteger(config.deploymentBlock) || config.deploymentBlock < 0)) throw Error('Set the verified deployment block.');
   if (!Array.isArray(config.rpcUrls) || !config.rpcUrls.length) throw Error('Configure at least one public RPC endpoint.');
-  for (const raw of [...config.rpcUrls, config.gateway, config.apiBase]) {
+  if (config.logRpcUrls != null && (!Array.isArray(config.logRpcUrls) || !config.logRpcUrls.length)) throw Error('Configure at least one event history RPC endpoint.');
+  for (const raw of [...config.rpcUrls, ...(config.logRpcUrls || []), config.gateway, config.apiBase]) {
     const url = new URL(raw);
     const secure = url.protocol === 'https:';
     const allowed = local ? loopback.has(url.hostname) && (secure || url.protocol === 'http:') : secure && !loopback.has(url.hostname);
