@@ -32,9 +32,22 @@ export function createArtworkStore(resolve, onChange, resolveJob) {
     load(entry);
     return entry;
   }
+  // The job of an ordered or failed door's current request (owner, 2026-12-17), cached per request; a miss is asked again.
+  const orderJobs = new Map();
+  function orderJob(door) {
+    let order = orderJobs.get(door.day);
+    if (order?.requestId !== door.requestId) orderJobs.set(door.day, order = {requestId:door.requestId, job:null});
+    order.job ??= Promise.resolve().then(() => resolveJob(door, {})).catch(() => null).then(id => {
+      if (id) return id;
+      order.job = null;
+      return null;
+    });
+    return order.job;
+  }
   return {
     artworkFor(door) { return entryFor(door)?.artwork ?? null; },
     jobFor(door) {
+      if (resolveJob && (door.status === 'funded' || door.status === 'failed')) return orderJob(door);
       const entry = entryFor(door);
       if (!entry || !resolveJob) return Promise.resolve(null);
       if (!entry.job) {

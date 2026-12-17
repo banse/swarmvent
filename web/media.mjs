@@ -287,6 +287,17 @@ export function createArtworkJobResolver({gateway, apiBase, chainId, fetchImpl =
   const urls = mediaUrls({gateway,apiBase,chainId});
   return async function resolveJob(door, {signal} = {}) {
     signal?.throwIfAborted();
+    // An ordered or failed door links the job of its own current request as soon as the Intake record names it (owner,
+    // 2026-12-17: "add the job explorer link to the door details once job id and url is available"). No artwork is
+    // credited here, so the record only has to match the door's request and name a job.
+    if ((door.status === 'funded' || door.status === 'failed') && Number(door.chainId ?? chainId) === 1) {
+      if (!HASH.test(door.requestId) || !(door.orderingTx || door.getOrderingTx)) return null;
+      try {
+        const entry = await intakeEntry({...door, resultHash: null}, {urls, api:urls.api, fetchImpl, timeoutMs, signal});
+        return jobUuid(entry.admission.result.jobId);
+      } catch { signal?.throwIfAborted(); }
+      return null;
+    }
     if (door.status !== 'delivered' || Number(door.chainId ?? chainId) !== 1 ||
         !HASH.test(door.resultHash) || /^0x0{64}$/i.test(door.resultHash)) return null;
     const config = {urls, api:urls.api, fetchImpl, timeoutMs, signal};

@@ -294,6 +294,8 @@ function outcome(ctx, door) {
     if (door.reopened) content += `<p data-reopened>The owner reopened this door. ${model.nowMs() < door.closesAt ?
       "Free minting can resume if another delivery arrives before midnight UTC." : "Its free mint window has ended."}</p>`;
     content += orderWords(door);
+    if (ctx.deployment?.chainId === 1 && live(model)) content += `<div class="p-record-links"><a class="p-text-link" data-artwork-job hidden target="_blank" rel="noopener noreferrer">${
+      door.status === "funded" ? "Follow the job on IMD Explorer" : "View job on IMD Explorer"}</a></div>`;
     if (door.canRetry && door.retryPriceExact != null) {
       const approved = door.canPayRetry;
       const price = imd(door.retryPriceExact);
