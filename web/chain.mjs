@@ -34,7 +34,7 @@ const RETRY_DELAY = 2 * DAY;
 const LOG_LANES = 4;
 const LOG_TIMEOUT = 8000;
 const CALL_TIMEOUT = 12000;
-const HISTORY_VERSION = 1;
+const HISTORY_VERSION = 2;   // 2 (2026-12-18): adds the free mints (Taken events)
 // On an Ethereum fork at block 26,530,611, 7,000-byte prompts used up to 963,096 gas.
 // A 196,192-gas partial quote could become a 906,709-gas fill before mining.
 const ELF_ORDER_GAS = 1_150_000n;
@@ -91,9 +91,11 @@ function checkConfig(config) {
 
 // A log read refused for its block span or result size names that limit, and only that refusal
 // splits a range. A rate limit can use the same words ("exceeded"), and must never split one.
-const RATE_LIMIT = /rate.?limit|too many requests|throttl|credits|quota/i;
+// A size limit names what it limits (blocks, a range, results, logs, the response); a bare "exceeded" is not one
+// ("daily request limit exceeded" split ranges into 32 reads: review of job 177d135c, 2026-12-17).
+const RATE_LIMIT = /rate.?limit|too many requests|throttl|credits|quota|daily|request limit|limit (?:reached|exceeded)/i;
 const SIZE_LIMIT =
-  /block range|range (?:is|too|limit)|too many|too large|exceed|more than|limit.*(?:block|result)|response size/i;
+  /block range|range (?:is|too|limit)|\brange\b[^.]*(?:exceed|limit)|too many (?:results|logs|blocks)|too large|more than \d|(?:limit|max)[^.]*(?:block|result|log)|(?:block|result|log)s?[^.]*(?:limit|max)|response size/i;
 
 function classified(e, method, text, status) {
   if (method === 'eth_getLogs') {
@@ -176,12 +178,27 @@ function createRpc(config, fetchImpl) {
     }
     // Another endpoint's outage or archive refusal must not hide a size limit: a smaller range
     // lets the capped endpoint serve what the others could not.
-    if (sizeLimit) throw sizeLimit;
+    if (sizeLimit) throw Object.assign(sizeLimit, {endpoints: errors});
     // Every endpoint's own answer, not only the last one (12-07 review: the last error alone hid the others).
     if (errors.length > 1) throw Object.assign(Error('Every Ethereum RPC failed. ' + errors.join('; ')), {endpoints: errors});
     throw failure || Error('No configured Ethereum RPC serves older event history.');
   }
   rpc.logSpan = config.logSpan;
+  // At most LOG_LANES log reads of this page run at once, whichever history they serve (both histories read in parallel
+  // and each ran four lanes: eight at once, review of job 177d135c).
+  let free = LOG_LANES;
+  const waiting = [];
+  rpc.slot = async (run) => {
+    if (free > 0) free--;
+    else await new Promise((resolve) => waiting.push(resolve));
+    try {
+      return await run();
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else free++;
+    }
+  };
   return rpc;
 }
 
@@ -297,7 +314,7 @@ async function readLogs(rpc, address, topics, start, end) {
   const lane = async (index) => {
     while (next < ranges.length) {
       const i = next++;
-      parts[i] = await readRange(rpc, address, topics, ranges[i][0], ranges[i][1], index);
+      parts[i] = await (rpc.slot || ((run) => run()))(() => readRange(rpc, address, topics, ranges[i][0], ranges[i][1], index));
     }
   };
   await Promise.all(Array.from({length: Math.min(LOG_LANES, ranges.length)}, (_, i) => lane(i)));
@@ -320,6 +337,9 @@ async function readRange(rpc, address, topics, start, end, lane) {
       }
       from = to + 1;
     } catch (e) {
+      // A "size limit" even one block cannot meet is no size limit: report every endpoint's answer.
+      if (span <= 1 && e.sizeLimit && e.endpoints?.length > 1)
+        throw Object.assign(Error('Every Ethereum RPC failed. ' + e.endpoints.join('; ')), {endpoints: e.endpoints});
       if (span <= 1 || !e.sizeLimit) throw e;
       span = Math.max(1, Math.floor((to - from + 1) / 2));
     }
@@ -386,6 +406,29 @@ async function elfHistory(rpc, config, iface, rows, head, prior) {
       'The RPC returned incomplete contribution history. Check the deployment block or retry another RPC.'
     );
   }
+  return entries;
+}
+
+// Every free mint (Taken event) of the calendar, whoever made it. The contract fixes their number: token ids are 1 to
+// totalSupply and every token is either a word (Elfed) or a free mint, so the history must hold totalSupply minus the
+// words. A wallet's own mints are a filter over it: connecting reads no event history (2026-12-18: an account-wide log scan
+// kept the Approve / Add word button dimmed for ~34 s after connecting).
+async function takeHistory(rpc, config, iface, supply, rows, head, prior) {
+  let entries = prior?.takes || [];
+  const expected = Number(supply) - rows.reduce((sum, d) => sum + Number(d.wordCount), 0);
+  if (expected < 0) throw Error('The RPC returned fewer NFTs than contributed words.');
+  if (entries.length !== expected) {
+    const logs = await seasonLogs(rpc, config, iface.encodeFilterTopics('Taken', []), head, prior);
+    entries = [
+      ...entries,
+      ...logs.map((log) => {
+        const {day, wallet, tokenId} = iface.parseLog(log).args;
+        return {day: Number(day), wallet, tokenId: String(tokenId)};
+      })
+    ];
+  }
+  if (entries.length !== expected || new Set(entries.map((t) => t.tokenId)).size !== expected)
+    throw mismatch('The RPC returned incomplete free mint history. Retry or change RPC.');
   return entries;
 }
 
@@ -614,32 +657,18 @@ export async function createChainCalendar({
     notify('wallet');
   }
 
-  async function getAccountNFTs(account, balance, head, prior, elves, fromBalances) {
+  // A wallet's NFTs: ownerOf of every token id (1 to totalSupply; the contract never burns), batched through Multicall3.
+  // Current ownership is current state, not event history (ethskills indexing); the count must match its balanceOf.
+  async function getAccountNFTs(account, balance, supply, head, elves) {
     if (!balance) return [];
-    const prev = prior?.account === account ? prior : null;
-    let candidates;
-    if (!prev && fromBalances <= 96n) {
-      candidates = Array.from({length: Number(fromBalances)}, (_, i) => String(i + 1));
-    } else {
-      const ids = new Set(prev?.nfts.map((i) => i.tokenId) || []);
-      const topics = iface.encodeFilterTopics('Transfer', [null, account]);
-      const logs = await readLogs(
-        rpc,
-        c,
-        topics,
-        prev ? prev.head.number + 1 : config.deploymentBlock,
-        head.number
-      );
-      for (const log of logs) ids.add(String(iface.parseLog(log).args.tokenId));
-      candidates = [...ids];
-    }
+    const candidates = Array.from({length: Number(supply)}, (_, i) => String(i + 1));
     const owners = await read(
       candidates.map((id) => cc('ownerOf', [id])),
       head.number
     );
     const ids = candidates.filter((_, i) => owners[i] === account);
     if (BigInt(ids.length) !== balance)
-      throw Error('The RPC returned incomplete NFT transfer history. Retry or change RPC.');
+      throw Error('The RPC returned inconsistent NFT ownership. Retry or change RPC.');
     const traits = await read(
       ids.map((id) => cc('tokenDoor', [id])),
       head.number
@@ -665,13 +694,12 @@ export async function createChainCalendar({
 
   async function snapshot(account, head, prior) {
     const calls = Array.from({length: 24}, (_, i) => cc('doorInfo', [i + 1]));
-    calls.push(cc('retryPrice', [], true));
+    calls.push(cc('retryPrice', [], true), cc('totalSupply'));
     if (account) {
       calls.push(
         tc('allowance', [account, c]),
         tc('balanceOf', [account]),
-        cc('balanceOf', [account]),
-        cc('totalSupply')
+        cc('balanceOf', [account])
       );
       for (let d = 1; d <= 24; d++)
         calls.push(
@@ -701,46 +729,35 @@ export async function createChainCalendar({
       };
     });
     const base = prior || (await seedFor(head));
+    const supply = values[25];
     const histories = (from) =>
       Promise.all([
         elfHistory(rpc, config, iface, rows, head, from),
-        orderHistory(rpc, config, iface, rows, policy, head, from)
+        orderHistory(rpc, config, iface, rows, policy, head, from),
+        takeHistory(rpc, config, iface, supply, rows, head, from)
       ]);
-    let elves, operations;
+    let elves, operations, takes;
     try {
-      [elves, operations] = await histories(base);
+      [elves, operations, takes] = await histories(base);
     } catch (e) {
       // A snapshot that disagrees with the contract's counts is dropped and the whole history read once.
       if (prior || !base || !e.mismatch) throw e;
       seeds = [];
-      [elves, operations] = await histories(null);
+      [elves, operations, takes] = await histories(null);
     }
     const byDay = rows.map((_, i) => ({
       paid: account ? values[29 + i * 3] : 0n,
       minted: account ? values[30 + i * 3] : false,
       reclaimed: account ? values[31 + i * 3] : false
     }));
-    const oldWallet = prior?.account === account ? prior : null;
-    async function originalMints() {
-      const mints = oldWallet?.mints || [];
-      const expected = byDay.filter((d) => d.minted).length;
-      if (mints.length === expected) return mints;
-      const logs = await seasonLogs(
-        rpc,
-        config,
-        iface.encodeFilterTopics('Taken', [null, account]),
-        head,
-        oldWallet
-      );
-      const result = [
-        ...mints,
-        ...logs.map((l) => {
-          const {day, tokenId} = iface.parseLog(l).args;
-          return {day: Number(day), tokenId: String(tokenId)};
-        })
-      ];
-      if (result.length !== expected) throw Error('The RPC returned incomplete mint history.');
-      return result;
+    // The wallet's own free mints, from the shared history; hasTaken says which days, so a missing one fails closed.
+    function accountMints() {
+      if (!account) return [];
+      const mints = takes.filter((t) => t.wallet === account).map((t) => ({day: t.day, tokenId: t.tokenId}));
+      const days = new Set(mints.map((m) => m.day));
+      if (mints.length !== days.size || byDay.some((d, i) => d.minted !== days.has(i + 1)))
+        throw Error('The RPC returned incomplete mint history.');
+      return mints;
     }
     async function confirmedRefunds() {
       const known = new Set(prior?.refunds);
@@ -756,9 +773,9 @@ export async function createChainCalendar({
       });
       return known;
     }
-    const [nfts, mints, refunds] = await Promise.all([
-      account ? getAccountNFTs(account, values[27], head, prior, elves, values[28]) : [],
-      originalMints(),
+    const mints = accountMints();
+    const [nfts, refunds] = await Promise.all([
+      account ? getAccountNFTs(account, values[28], supply, head, elves) : [],
       confirmedRefunds()
     ]);
     return {
@@ -766,6 +783,7 @@ export async function createChainCalendar({
       account,
       rows,
       elves,
+      takes,
       nfts,
       mints,
       refunds,
@@ -773,8 +791,8 @@ export async function createChainCalendar({
       policy,
       operations,
       price: values[24],
-      allowance: values[25] || 0n,
-      balance: values[26] || 0n
+      allowance: values[26] || 0n,
+      balance: values[27] || 0n
     };
   }
 
@@ -933,6 +951,7 @@ export async function createChainCalendar({
         return {day: int(e.day, 1, 24), slot: int(e.slot, 1, 5), payer: getAddress(e.payer), tokenId: digits(e.tokenId),
           word: e.word, paid: BigInt(digits(e.paid))};
       });
+      const takes = raw.takes.map((t) => ({day: int(t.day, 1, 24), wallet: getAddress(t.wallet), tokenId: digits(t.tokenId)}));
       if (!Array.isArray(raw.operations) || raw.operations.length !== 24) return null;
       const operations = raw.operations.map((d) => {
         const orders = new Map(d.orders.map(([id, o]) => {
@@ -942,7 +961,7 @@ export async function createChainCalendar({
         const media = d.media === null ? null : {image: String(d.media.image), animation: String(d.media.animation)};
         return {orders, mask: int(d.mask, 0, 31), refusedMask: d.refusedMask === null ? null : int(d.refusedMask, 0, 31), media};
       });
-      return {head: {number, hash: hash.toLowerCase(), time}, elves, operations};
+      return {head: {number, hash: hash.toLowerCase(), time}, elves, takes, operations};
     } catch {
       return null;
     }
@@ -962,13 +981,14 @@ export async function createChainCalendar({
   // The read history of the last verified load, as JSON (scripts/history-snapshot.mjs writes it to assets/history.json).
   function historySnapshot() {
     if (!current) return null;
-    const {head, elves, operations} = current;
+    const {head, elves, takes, operations} = current;
     return {
       version: HISTORY_VERSION,
       chainId: chain,
       contract: c.toLowerCase(),
       head: {number: head.number, hash: head.hash, time: head.time},
       elves: elves.map((e) => ({day: e.day, slot: e.slot, payer: e.payer, tokenId: e.tokenId, word: e.word, paid: String(e.paid)})),
+      takes: takes.map((t) => ({day: t.day, wallet: t.wallet, tokenId: t.tokenId})),
       operations: operations.map((d) => ({
         orders: [...d.orders].map(([id, o]) => [id, {hash: o.hash, mask: o.mask}]),
         mask: d.mask,

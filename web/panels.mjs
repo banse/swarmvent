@@ -590,15 +590,17 @@ export function renderPanel(ctx) {
   let jobRetry;
   if (jobLink && ctx.artwork?.jobFor) {
     const door = model.door(route.day);
-    const showJob = async retry => {
+    // Ask again every 15 s while the door is open, up to 10 minutes: an ordered door's job appears when the Intake admits it
+    // (review of job 177d135c: one retry left a later admission hidden until the door was reopened).
+    const showJob = async tries => {
       const jobId = await ctx.artwork.jobFor(door);
       if (events.signal.aborted) return;
       if (jobId) {
         jobLink.href = "https://explorer.imd.fun/jobs/" + encodeURIComponent(jobId);
         jobLink.hidden = false;
-      } else if (retry) jobRetry = setTimeout(() => showJob(false), 15000);
+      } else if (tries < 40) jobRetry = setTimeout(() => showJob(tries + 1), 15000);
     };
-    showJob(true);
+    showJob(1);
   }
   setFormCopy(ctx);
   lockActions(ctx);
